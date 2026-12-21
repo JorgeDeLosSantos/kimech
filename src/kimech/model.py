@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar, cast
 
 import numpy as np
 
 from ._geometry import as_vector2
+from .constraints import Constraint
+
+_ConstraintT = TypeVar("_ConstraintT", bound=Constraint)
 
 if TYPE_CHECKING:
     from .joints import PrismaticJoint, RevoluteJoint
@@ -111,7 +114,7 @@ class Mechanism:
         self._ground = Ground(self)
         self._links: list[Link] = []
         self._links_by_name: dict[str, Link] = {}
-        self._joints: list[RevoluteJoint | PrismaticJoint] = []
+        self._constraints: list[Constraint] = []
 
     @property
     def name(self) -> str | None:
@@ -126,8 +129,38 @@ class Mechanism:
         return tuple(self._links)
 
     @property
+    def constraints(self) -> tuple[Constraint, ...]:
+        """Return a snapshot of permanent constraints in registration order."""
+        return tuple(self._constraints)
+
+    @property
     def joints(self) -> tuple[RevoluteJoint | PrismaticJoint, ...]:
-        return tuple(self._joints)
+        """Return the mechanical joints in constraint registration order."""
+        from .joints import Joint
+
+        # Only the concrete R/P joints are currently supported by registration.
+        return cast(
+            "tuple[RevoluteJoint | PrismaticJoint, ...]",
+            tuple(item for item in self._constraints if isinstance(item, Joint)),
+        )
+
+    def add_constraint(self, constraint: _ConstraintT) -> _ConstraintT:
+        """Register a supported constraint and return the same instance.
+
+        The referenced bodies and points must already belong to this mechanism.
+        Registration is by identity; structurally equal distinct objects are
+        allowed, subject to later model validation.
+        """
+        from .joints import PrismaticJoint, RevoluteJoint
+
+        if type(constraint) not in (RevoluteJoint, PrismaticJoint):
+            raise TypeError("unsupported constraint type; expected RevoluteJoint or PrismaticJoint")
+        if any(item is constraint for item in self._constraints):
+            raise ValueError("constraint is already registered in this mechanism")
+        joint = cast("RevoluteJoint | PrismaticJoint", constraint)
+        self._ensure_joint_belongs_here(joint)
+        self._constraints.append(constraint)
+        return constraint
 
     def add_link(self, name: str) -> Link:
         link_name = _validate_name(name, entity="link")
@@ -150,9 +183,7 @@ class Mechanism:
         from .joints import RevoluteJoint
 
         joint = RevoluteJoint(point_a, point_b, name=name)
-        self._ensure_joint_belongs_here(joint)
-        self._joints.append(joint)
-        return joint
+        return self.add_constraint(joint)
 
     def prismatic(
         self,
@@ -166,9 +197,7 @@ class Mechanism:
         from .joints import PrismaticJoint
 
         joint = PrismaticJoint(point_a, point_b, axis_a=axis_a, axis_b=axis_b, name=name)
-        self._ensure_joint_belongs_here(joint)
-        self._joints.append(joint)
-        return joint
+        return self.add_constraint(joint)
 
     def topology(self) -> MechanismTopology:
         """Return a structural topology snapshot of the mechanism."""
@@ -192,8 +221,14 @@ class Mechanism:
         return self._links_by_name[name]
 
     def _ensure_joint_belongs_here(self, joint: RevoluteJoint | PrismaticJoint) -> None:
-        if joint.point_a.body.mechanism is not self or joint.point_b.body.mechanism is not self:
-            raise ValueError("joint points must belong to this mechanism")
+        for point in (joint.point_a, joint.point_b):
+            body = point.body
+            if body.mechanism is not self:
+                raise ValueError("joint points must belong to this mechanism")
+            if body is not self.ground and not any(body is link for link in self._links):
+                raise ValueError("joint point body is not registered in this mechanism")
+            if not any(point is owned_point for owned_point in body.points):
+                raise ValueError("joint point is not registered on its body")
 
     def __repr__(self) -> str:
         return f"Mechanism(name={self.name!r}, links={len(self.links)}, joints={len(self.joints)})"

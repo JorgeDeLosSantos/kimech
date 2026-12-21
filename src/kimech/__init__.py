@@ -1,5 +1,6 @@
 """Kimech: planar mechanism kinematics for Python."""
 
+from .constraints import Constraint
 from .diagnostics import SolveDiagnosticSummary, SolveDiagnostics
 from .driver import KinematicDriver
 from .errors import (
@@ -8,7 +9,7 @@ from .errors import (
     KinematicSolveError,
     SolveFailureContext,
 )
-from .joints import PrismaticJoint, RevoluteJoint
+from .joints import Joint, PrismaticJoint, RevoluteJoint
 from .model import Ground, Link, Mechanism, Point
 from .sensitivity import DriverSensitivity, driver_sensitivity
 from .solver import solve
@@ -18,10 +19,12 @@ from .validation import ValidationReport
 
 __all__ = [
     "Configuration",
+    "Constraint",
     "Ground",
     "DriverSensitivity",
     "InvalidModelError",
     "KimechError",
+    "Joint",
     "KinematicDriver",
     "KinematicSolveError",
     "KinematicSolution",

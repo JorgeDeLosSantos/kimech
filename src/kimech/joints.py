@@ -2,17 +2,31 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from ._geometry import normalize_axis
-from .model import Point
+from .constraints import Constraint
+from .model import Ground, Link, Point
+
+
+class Joint(Constraint, ABC):
+    """Ideal mechanical connection between two ordered, distinct bodies."""
+
+    __slots__ = ()
+
+    @property
+    @abstractmethod
+    def bodies(self) -> tuple[Link | Ground, Link | Ground]:
+        """Return the connected bodies in A, B order."""
+        raise NotImplementedError
 
 
 @dataclass(frozen=True, slots=True)
-class RevoluteJoint:
+class RevoluteJoint(Joint):
     """Planar revolute joint joining two points on distinct bodies."""
 
     point_a: Point
@@ -23,9 +37,13 @@ class RevoluteJoint:
         _validate_joint_points(self.point_a, self.point_b)
         object.__setattr__(self, "name", _normalize_optional_name(self.name))
 
+    @property
+    def bodies(self) -> tuple[Link | Ground, Link | Ground]:
+        return self.point_a.body, self.point_b.body
+
 
 @dataclass(frozen=True, slots=True)
-class PrismaticJoint:
+class PrismaticJoint(Joint):
     """Planar prismatic joint defined by local reference points and axes."""
 
     point_a: Point
@@ -39,6 +57,10 @@ class PrismaticJoint:
         object.__setattr__(self, "axis_a", normalize_axis(self.axis_a, name="axis_a"))
         object.__setattr__(self, "axis_b", normalize_axis(self.axis_b, name="axis_b"))
         object.__setattr__(self, "name", _normalize_optional_name(self.name))
+
+    @property
+    def bodies(self) -> tuple[Link | Ground, Link | Ground]:
+        return self.point_a.body, self.point_b.body
 
     @property
     def axis_a_array(self) -> np.ndarray:

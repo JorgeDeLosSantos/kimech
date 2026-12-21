@@ -101,6 +101,10 @@ class GeometryEvaluation:
             else _finite_state(q_dot, layout.coordinate_count, name="q_dot")
         )
 
+    @property
+    def coordinate_count(self) -> int:
+        return self._layout.coordinate_count
+
     def point(self, point: Point) -> GeometryPrimitive:
         """Evaluate the global position of an owned local point."""
         if not isinstance(point, Point):

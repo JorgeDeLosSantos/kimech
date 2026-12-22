@@ -1,5 +1,66 @@
 # Changelog
 
+## 0.8.0
+
+Kimech 0.8.0 generalizes the planar kinematic constraint model while preserving
+the public 0.7.0 R/P joint factories and `solve(..., drivers=...)` interface.
+The numerical solver now operates on ordered permanent scalar equations
+rather than assuming all constraints are mechanical joints.
+
+### Added
+
+- A public `Constraint` base, with `Joint` as the mechanical-joint subset,
+  explicit immutable constraint registration with
+  `mechanism.add_constraint()`, and the ordered `mechanism.constraints` view.
+- Four ideal permanent constraints: `DistanceConstraint`,
+  `PointOnLineConstraint`, `CoordinateCouplingConstraint` (R/R, R/P, P/R and
+  P/P) and `RelativeAngleConstraint`, with the `distance()`,
+  `point_on_line()`, `couple()` and `relative_angle()` factories.
+- `mechanism.coordinate_count` and `mechanism.constraint_equation_count`
+  for nominal mobility and the square driven-system count.
+- Shared geometric primitives, analytical Jacobians and acceleration biases,
+  dimension-aware equation scaling, and unified assembly across position,
+  differential kinematics, continuation and sensitivity.
+- Canonical permanent-rank diagnostics: `constraint_ranks`,
+  `minimum_constraint_rank` and `constraint_rank`, plus nominal and
+  instantaneous mobility, permanent rank deficiencies and incremental driver
+  ranks.
+- Optional distance and point-on-line overlays for static plots and animations,
+  enabled by default via `show_constraint_overlays`.
+- Executable reduced four-bar, Scotch yoke, rotating-slot, coordinate coupling
+  and mixed Multi-DOF examples, analytical acceptance tests, migration guide
+  and an updated theory-to-API equation catalog.
+
+### Changed
+
+- Nominal mobility and structural validation account for all permanent scalar
+  equations. The joint topology graph remains a mechanical R/P multigraph;
+  generalized constraint dependencies are considered separately for validation.
+- Numerical rank thresholds are consistent with the full scaled Jacobian.
+  Near a rank threshold, classifications may differ from 0.7.0.
+- Result snapshots retain the permanent constraints and mobile body layout.
+  Sensitivity, slicing, static plots and animations use these snapshots rather
+  than later-added constraints or bodies. Existing body point metadata is
+  still live.
+- Generalized geometric anchors participate in schematic link scaffolds.
+  Distance and point-on-line overlays do not enlarge the viewport or represent
+  material links or finite slot limits.
+
+### Compatibility and limits
+
+- Existing mechanical `mechanism.joints` and R/P driver/result APIs are
+  preserved. General constraints are not joints or additional driver
+  coordinates.
+- The legacy rank names `joint_ranks`, `minimum_joint_rank` and
+  `joint_rank` remain available, but now include all permanent constraint
+  rows. The legacy issue string `joint_rank_loss` retains the generalized
+  meaning. See the [migration guide](docs/user/migration-0.8.0.md).
+- Generalized models still require a square system with at least one
+  independent R/P driver. Driver sensitivity remains single-input only.
+  Undriven zero-mobility solving, redundant/rectangular systems, contact,
+  dynamics and custom evaluators are outside this release. Coordinate
+  coupling does not simulate physical transmission geometry.
+
 ## 0.7.0
 
 Kimech `0.7.0` introduces fully prescribed Multi-DOF kinematics for planar

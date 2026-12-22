@@ -6,16 +6,12 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from ._constraints import jacobian, _finite_driver_sample
+from ._constraints import _finite_driver_sample
 from ._problem import PreparedProblem
-from .driver import KinematicDriver
 from ._scaling import NumericalScaling
 from .diagnostics import _rank_analysis
 from .errors import KinematicSolveError, SolveFailureContext
-from .joints import PrismaticJoint, RevoluteJoint
-from .model import Link, Mechanism
 
-_Joint = RevoluteJoint | PrismaticJoint
 _LINEAR_RESIDUAL_TOL = 1e-9
 
 
@@ -45,33 +41,6 @@ def solve_prepared_tangent(
     return _solve_prepared_state(
         problem, q, problem.velocity_rhs(1.0),
         stage="driver tangent", driver_value=driver_value, sample_index=sample_index,
-    )
-
-
-def solve_driver_tangent(
-    mechanism: Mechanism,
-    links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
-    driver: KinematicDriver,
-    q: np.ndarray,
-    driver_value: float,
-    scaling: NumericalScaling,
-    *,
-    sample_index: int | None = None,
-) -> np.ndarray:
-    """Solve the configuration tangent dq/du for continuation."""
-    matrix = jacobian(mechanism, links, joints, driver, q, driver_value)
-    rhs = np.zeros(matrix.shape[0], dtype=float)
-    rhs[-1] = 1.0
-    return _solve_linear_state(
-        scaling.scale_jacobian(matrix),
-        scaling.scale_rhs(rhs),
-        scaling=scaling,
-        link_count=len(links),
-        joint_row_count=2 * len(joints),
-        stage="driver tangent",
-        driver_value=driver_value,
-        sample_index=sample_index,
     )
 
 

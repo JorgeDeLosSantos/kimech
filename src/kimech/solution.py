@@ -8,6 +8,7 @@ from collections.abc import Iterator, Sequence
 import numpy as np
 
 from ._geometry import perpendicular, rotation_matrix
+from .constraints import Constraint
 from .diagnostics import SolveDiagnostics
 from .driver import KinematicDriver
 from ._drivers import normalize_drivers, sampled_driver
@@ -22,6 +23,7 @@ class Configuration:
     """One valid kinematic configuration of a planar mechanism."""
 
     __slots__ = (
+        "_constraints",
         "_coordinate_accelerations",
         "_coordinate_velocities",
         "_coordinates",
@@ -45,6 +47,7 @@ class Configuration:
         self._initialize(
             mechanism,
             mechanism.links,
+            mechanism.constraints,
             coordinates,
             coordinate_velocities=coordinate_velocities,
             coordinate_accelerations=coordinate_accelerations,
@@ -57,6 +60,7 @@ class Configuration:
         cls,
         mechanism: Mechanism,
         links: tuple[Link, ...],
+        constraints: tuple[Constraint, ...],
         coordinates: Sequence[float] | np.ndarray,
         *,
         coordinate_velocities: Sequence[float] | np.ndarray | None = None,
@@ -68,6 +72,7 @@ class Configuration:
         configuration._initialize(
             mechanism,
             links,
+            constraints,
             coordinates,
             coordinate_velocities=coordinate_velocities,
             coordinate_accelerations=coordinate_accelerations,
@@ -80,6 +85,7 @@ class Configuration:
         self,
         mechanism: Mechanism,
         links: tuple[Link, ...],
+        constraints: tuple[Constraint, ...],
         coordinates: Sequence[float] | np.ndarray,
         *,
         coordinate_velocities: Sequence[float] | np.ndarray | None,
@@ -90,12 +96,15 @@ class Configuration:
         normalized_drivers = normalize_drivers(drivers, allow_empty=True, single_sample=True)
         for driver in normalized_drivers:
             _validate_joint(mechanism, links, driver.joint)
+            if not any(driver.joint is item for item in constraints):
+                raise ValueError("driver joint does not belong to this result snapshot")
         if coordinate_accelerations is not None and coordinate_velocities is None:
             raise ValueError("coordinate_accelerations requires coordinate_velocities")
 
         state_shape = (3 * len(links),)
         self._mechanism = mechanism
         self._links = links
+        self._constraints = constraints
         self._coordinates = _finite_float_array(
             coordinates,
             name="coordinates",
@@ -273,12 +282,12 @@ class KinematicSolution:
     """An ordered sequence of accepted mechanism configurations."""
 
     __slots__ = (
+        "_constraints",
         "_coordinate_accelerations",
         "_coordinate_velocities",
         "_coordinates",
         "_diagnostics",
         "_drivers",
-        "_joints",
         "_links",
         "_mechanism",
         "_time",
@@ -299,7 +308,7 @@ class KinematicSolution:
         self._initialize(
             mechanism,
             mechanism.links,
-            mechanism.joints,
+            mechanism.constraints,
             drivers,
             coordinates,
             coordinate_velocities=coordinate_velocities,
@@ -313,7 +322,7 @@ class KinematicSolution:
         cls,
         mechanism: Mechanism,
         links: tuple[Link, ...],
-        joints: tuple[_Joint, ...],
+        constraints: tuple[Constraint, ...],
         drivers: KinematicDriver | Sequence[KinematicDriver],
         coordinates: Sequence[Sequence[float]] | np.ndarray,
         *,
@@ -326,7 +335,7 @@ class KinematicSolution:
         solution._initialize(
             mechanism,
             links,
-            joints,
+            constraints,
             drivers,
             coordinates,
             coordinate_velocities=coordinate_velocities,
@@ -340,7 +349,7 @@ class KinematicSolution:
         self,
         mechanism: Mechanism,
         links: tuple[Link, ...],
-        joints: tuple[_Joint, ...],
+        constraints: tuple[Constraint, ...],
         drivers: KinematicDriver | Sequence[KinematicDriver],
         coordinates: Sequence[Sequence[float]] | np.ndarray,
         *,
@@ -353,6 +362,8 @@ class KinematicSolution:
         normalized_drivers = normalize_drivers(drivers)
         for driver in normalized_drivers:
             _validate_joint(mechanism, links, driver.joint)
+            if not any(driver.joint is item for item in constraints):
+                raise ValueError("driver joint does not belong to this result snapshot")
         if coordinate_accelerations is not None and coordinate_velocities is None:
             raise ValueError("coordinate_accelerations requires coordinate_velocities")
 
@@ -385,7 +396,7 @@ class KinematicSolution:
 
         self._mechanism = mechanism
         self._links = links
-        self._joints = joints
+        self._constraints = constraints
         self._drivers = normalized_drivers
         self._time = time_array
         self._coordinates = coordinate_array
@@ -453,7 +464,7 @@ class KinematicSolution:
             return KinematicSolution._from_snapshot(
                 self._mechanism,
                 self._links,
-                self._joints,
+                self._constraints,
                 tuple(sampled_driver(driver, index) for driver in self._drivers),
                 self._coordinates[index],
                 coordinate_velocities=(
@@ -472,6 +483,7 @@ class KinematicSolution:
         return Configuration._from_snapshot(
             self._mechanism,
             self._links,
+            self._constraints,
             self._coordinates[item],
             coordinate_velocities=(
                 None if self._coordinate_velocities is None else self._coordinate_velocities[item]

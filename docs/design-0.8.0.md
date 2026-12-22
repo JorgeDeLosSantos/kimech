@@ -176,6 +176,8 @@ Keep 0.7 R/P visuals and independent ground supports. Render distance as a thin 
 
 Snapshot permanent constraints and the body ordering in results, including slicing. Downstream queries, sensitivity and visualization must not accidentally assemble/read new constraints from a subsequently extended mechanism. Preserve existing snapshot semantics; do not promise deep immutable copies of all live model metadata.
 
+In D04c, Configuration, KinematicSolution (including slices) and DriverSensitivity retain the ordered permanent constraint tuple privately. Sensitivity prepares its own problem once from that tuple, body order and the result's driver histories, using the same dimensional scaling and tangent solver as solve(). As in 0.7, scaling for a sliced history is inferred from that history. An explicit geometric query of a registered joint on snapshotted bodies remains permitted even if the joint was added later; this does not make that joint part of the solved equations or the sensitivity snapshot. Visualization of the solved constraints will consume this tuple in D09.
+
 ## Release scope
 
 | ID | Required feature |

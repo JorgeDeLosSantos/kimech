@@ -12,6 +12,7 @@ from matplotlib.animation import FuncAnimation
 from ..joints import PrismaticJoint, RevoluteJoint
 from ..model import Link, Point
 from ..solution import KinematicSolution
+from ._overlays import _Overlay, _draw_constraint_overlays
 from .plot import (
     _auxiliary_connector_coordinates,
     _body_coordinates,
@@ -26,6 +27,7 @@ from .plot import (
     _coordinate_extent,
     _point_positions,
     _scaffold_positions,
+    _snapshot_joints,
     _prismatic_geometry,
     _revolute_center,
 )
@@ -39,6 +41,7 @@ class _AnimationArtists:
     revolute: dict[RevoluteJoint, object]
     prismatic: dict[PrismaticJoint, tuple[object, object, tuple[float, float]]]
     traces: list[tuple[np.ndarray, object]]
+    overlays: list[_Overlay]
 
 
 def animate(
@@ -47,8 +50,9 @@ def animate(
     fps: float = 30,
     trace_points=None,
     ax=None,
+    show_constraint_overlays: bool = True,
 ) -> FuncAnimation:
-    """Animate a kinematic solution and return Matplotlib's animation object."""
+    """Animate a solution, optionally hiding geometric constraint overlays."""
     if not isinstance(solution, KinematicSolution):
         raise TypeError("solution must be a KinematicSolution")
     if len(solution) == 0:
@@ -67,11 +71,14 @@ def animate(
 
     prismatic_ranges = {
         joint: _prismatic_range(solution, joint)
-        for joint in solution.mechanism.joints
+        for joint in _snapshot_joints(solution)
         if isinstance(joint, PrismaticJoint)
     }
     scale, bounds = _solution_plot_geometry(solution, prismatic_ranges, trace_data)
-    artists = _create_artists(solution[0], scale, prismatic_ranges, trace_data, ax)
+    artists = _create_artists(
+        solution[0], scale, prismatic_ranges, trace_data, ax,
+        show_constraint_overlays=show_constraint_overlays,
+    )
     ax.set_xlim(bounds[0], bounds[1])
     ax.set_ylim(bounds[2], bounds[3])
     ax.set_aspect("equal", adjustable="box")
@@ -197,6 +204,8 @@ def _create_artists(
     prismatic_ranges,
     trace_data: list[tuple[Point, np.ndarray]],
     ax,
+    *,
+    show_constraint_overlays: bool = True,
 ) -> _AnimationArtists:
     mechanism = config.mechanism
     specs = _body_render_specs(config)
@@ -218,7 +227,7 @@ def _create_artists(
     )
 
     color_cycle = _link_color_cycle()
-    for link in mechanism.links:
+    for link in config._links:
         color = next(color_cycle)
         body_colors[link] = color
         spec = specs[link]
@@ -240,7 +249,7 @@ def _create_artists(
         if auxiliary_artist is not None:
             auxiliary_artists[link] = (spec.auxiliary_points, auxiliary_artist)
 
-    for joint in mechanism.joints:
+    for joint in _snapshot_joints(config):
         if isinstance(joint, PrismaticJoint):
             guide_range = prismatic_ranges[joint]
             guide, slider = _draw_prismatic_joint(
@@ -251,7 +260,7 @@ def _create_artists(
                 guide_range=guide_range,
             )
             prismatic_artists[joint] = (guide, slider, guide_range)
-    for joint in mechanism.joints:
+    for joint in _snapshot_joints(config):
         if isinstance(joint, RevoluteJoint):
             _draw_ground_revolute_support(config, joint, scale, ax)
             revolute_artists[joint] = _draw_revolute_joint(config, joint, ax)
@@ -270,6 +279,8 @@ def _create_artists(
         artist.set_gid(f"kimech-trace:{point.body.name}:{point.name}")
         trace_artists.append((positions, artist))
 
+    overlays = _draw_constraint_overlays(config, scale, ax) if show_constraint_overlays else []
+
     return _AnimationArtists(
         body_artists,
         auxiliary_artists,
@@ -277,6 +288,7 @@ def _create_artists(
         revolute_artists,
         prismatic_artists,
         trace_artists,
+        overlays,
     )
 
 
@@ -315,6 +327,8 @@ def _update_artists(
         guide.set_data([start[0], end[0]], [start[1], end[1]])
         slider.set_xy(vertices)
         modified.extend((guide, slider))
+    for overlay in artists.overlays:
+        modified.extend(overlay.update(config, scale))
     for positions, artist in artists.traces:
         visible = positions[: index + 1]
         artist.set_data(visible[:, 0], visible[:, 1])

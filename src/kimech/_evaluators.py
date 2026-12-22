@@ -9,7 +9,7 @@ from typing import Protocol
 import numpy as np
 
 from ._geometry import perpendicular
-from .constraints import Constraint
+from .constraints import Constraint, DistanceConstraint
 from ._geometry_context import GeometryEvaluation, GeometryPrimitive
 from .joints import PrismaticJoint, RevoluteJoint
 from .model import Ground, Link, Point
@@ -158,8 +158,39 @@ class _PrismaticEvaluator:
         ))
 
 
+@dataclass(frozen=True, slots=True)
+class _DistanceEvaluator:
+    constraint: DistanceConstraint
+    dimensions = (EquationDimension.LENGTH_SQUARED,)
+
+    def _points(self, context: GeometryEvaluation) -> tuple[GeometryPrimitive, GeometryPrimitive]:
+        return context.point(self.constraint.point_a), context.point(self.constraint.point_b)
+
+    def value(self, context: GeometryEvaluation) -> np.ndarray:
+        a, b = self._points(context)
+        displacement = b.value - a.value
+        distance = self.constraint.distance
+        return np.array([displacement @ displacement - distance * distance])
+
+    def jacobian(self, context: GeometryEvaluation) -> np.ndarray:
+        a, b = self._points(context)
+        displacement = b.value - a.value
+        return 2.0 * displacement[None, :] @ _difference_jacobian(context, b, a)
+
+    def acceleration_bias(self, context: GeometryEvaluation) -> np.ndarray:
+        a, b = self._points(context)
+        displacement = b.value - a.value
+        relative_velocity = _velocity(b) - _velocity(a)
+        return np.array([
+            2.0 * (relative_velocity @ relative_velocity
+                   + displacement @ (_bias(b) - _bias(a)))
+        ])
+
+
 def constraint_evaluator(joint: Constraint) -> Evaluator:
     """Select the analytical evaluator of a currently supported permanent relation."""
+    if isinstance(joint, DistanceConstraint):
+        return _DistanceEvaluator(joint)
     if isinstance(joint, RevoluteJoint):
         return _RevoluteEvaluator(joint)
     if isinstance(joint, PrismaticJoint):

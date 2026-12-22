@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .constraints import Constraint
+from .constraints import Constraint, DistanceConstraint
 from .joints import Joint, PrismaticJoint, RevoluteJoint
 from .model import Ground, Link, Mechanism, Point
 
@@ -22,12 +22,12 @@ class ConstraintReferences:
 
 def constraint_references(constraint: Constraint) -> ConstraintReferences:
     """Explicit dispatch for supported constraints; no custom registration API."""
-    if type(constraint) in (RevoluteJoint, PrismaticJoint):
+    if type(constraint) in (RevoluteJoint, PrismaticJoint, DistanceConstraint):
         return ConstraintReferences(
             bodies=constraint.bodies,
             points=(constraint.point_a, constraint.point_b),
         )
-    raise TypeError("unsupported constraint type; expected RevoluteJoint or PrismaticJoint")
+    raise TypeError("unsupported constraint type; expected RevoluteJoint, PrismaticJoint or DistanceConstraint")
 
 
 def validate_references(

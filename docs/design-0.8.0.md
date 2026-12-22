@@ -127,6 +127,8 @@ Scaling dimensions do not guarantee good conditioning. Test physical equivalence
 
 Two points on distinct bodies, including ground; finite strictly positive target d. No implicit link or joint; point-on-circle is already covered. Zero distance is singular in this scalar formulation; use two coincidence equations instead (e.g. revolute).
 
+D06 implements this equality with `DistanceConstraint` and `mechanism.distance()`. The target distance participates in characteristic-length inference in addition to its endpoint geometry. The reduced four-bar regression compares crank/rocker motion and sensitivity against the explicit coupler model in meters and millimeters; no solver, differential, continuation or result-container algorithm changes are needed. Overlay rendering remains D09.
+
 ```text
 s = r_B - r_A
 Phi = s^T s - d^2

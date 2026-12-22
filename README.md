@@ -4,9 +4,9 @@ Kimech is a small Python library for modeling and solving the kinematics of plan
 
 Public documentation: https://jorgedelossantos.github.io/kimech/
 
-It provides declarative rigid-body models with revolute and prismatic joints, robust position/velocity/acceleration solving with one or more prescribed inputs, structural topology introspection, structured numerical diagnostics, driver-coordinate sensitivity analysis, and schematic plotting and animation.
+It provides declarative rigid-body models with revolute and prismatic joints and ideal geometric constraints, robust position/velocity/acceleration solving with one or more prescribed inputs, structural topology introspection, structured numerical diagnostics, driver-coordinate sensitivity analysis, and schematic plotting and animation.
 
-Kimech **0.7.0** supports fully prescribed Multi-DOF planar R/P mechanisms: pass one `KinematicDriver` or an ordered sequence to `solve(..., drivers=...)`. This is a breaking change from 0.6.x; see the [changelog](CHANGELOG.md) for migration details. The [API reference](docs/api.md) documents the 0.7.0 contract.
+The **0.8.0 development branch** generalizes permanent constraints while preserving the 0.7.0 `solve(..., drivers=...)` interface. In addition to R/P joints it supports fixed distance, point-on-line, linear coordinate coupling and relative angle. See the [migration guide](docs/user/migration-0.8.0.md) and [API reference](docs/api.md). The new examples require the 0.8.0 checkout until publication.
 
 ## Installation
 
@@ -125,6 +125,18 @@ point_dp_du = sensitivity.point_position_derivatives(point_p)
 
 Sensitivity is with respect to the prescribed driver coordinate; it is not a time derivative.
 
+## Generalized constraints
+
+```python
+# For an already-declared mechanism, add only the relations it needs:
+span = mechanism.distance(point_a, point_b, distance=150.0)
+slot = mechanism.point_on_line(pin, line_point, axis=(0, 1))
+transmission = mechanism.couple(joint_a, joint_b, ratio=-2.0, offset=0.0)
+orientation = mechanism.relative_angle(body_a, body_b, angle=0.3)
+```
+
+Each general relation contributes one permanent scalar equation; a revolute or prismatic joint contributes two. All belong to `mechanism.constraints`, but only mechanical joints belong to `mechanism.joints` and can be targeted by drivers. Count nominal mobility with `mechanism.mobility()` (or `coordinate_count - constraint_equation_count`); nominal counts do not guarantee numerical independence. The complete executable examples below illustrate when to use each relation.
+
 ## Visualization
 
 Visualization remains presentation-only. When `solution.time` is available it records physical sample times, while animation `fps` still controls playback only:
@@ -149,6 +161,11 @@ The example set separates **motion/geometry** from **kinematic analysis** and va
 
 ```text
 examples/
+├── coordinate_coupling.py
+├── mixed_constraints.py
+├── reduced_four_bar.py
+├── rotating_slot.py
+├── scotch_yoke.py
 ├── four_bar.py
 ├── four_bar_analysis.py
 ├── serial_two_revolute.py
@@ -162,5 +179,11 @@ examples/
 - [`examples/four_bar_analysis.py`](examples/four_bar_analysis.py) plots rocker angle, angular velocity, angular acceleration, and coupler-point speed/acceleration magnitude versus the prescribed crank angle.
 - [`examples/slider_crank_analysis.py`](examples/slider_crank_analysis.py) plots slider displacement, velocity, and acceleration versus crank angle and demonstrates reconstruction of the same state with the prismatic coordinate prescribed instead.
 - [`examples/slider_crank_analysis_comparison.py`](examples/slider_crank_analysis_comparison.py) compares Kimech's slider displacement, velocity, and acceleration with the independent closed-form slider-crank solution and reports the maximum absolute errors.
+
+- `reduced_four_bar.py`: ideal distance in place of a coupler body, with independent circle-intersection and differential checks.
+- `scotch_yoke.py`: point-on-line and relative-angle decomposition of a prismatic joint, with analytical motion checks.
+- `rotating_slot.py`: guide carried by a rotating lever, with analytical angular position, velocity, and acceleration.
+- `coordinate_coupling.py`: R/R, R/P, P/R, and P/P relations, including signed ratios and explicit phase.
+- `mixed_constraints.py`: two independent drivers and all four additional constraints in one mechanism.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for release changes and intentional breaking renames.

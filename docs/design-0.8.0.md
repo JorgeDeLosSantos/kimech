@@ -162,6 +162,8 @@ gamma = gamma_B - k gamma_A
 
 Rotations are continuous, not wrapped modulo 2*pi. k has units B/A; c has units B. In R/R, k=-Z_A/Z_B for an ideal external pair with suitable relative coordinates; in R/P, k can be a signed pitch radius (length/rad). This is an ideal kinematic relation, not a check of tooth geometry, center distance, contact or physical transmission feasibility. Reuse prismatic derivatives including rotating axes.
 
+D08 implements the four combinations using the same coordinate evaluators as drivers and a linear combination of their values, Jacobians and acceleration biases. Reference metadata contains both joint identities and their unique body dependencies. The row dimension follows coordinate B. Characteristic-length inference includes a translational offset and the length scale implied by a mixed-dimensional ratio (absolute R/P ratio or reciprocal absolute P/R ratio), including geometry-free mechanisms. Numerical regressions cover positive and negative ratios, explicit phase, multiple turns, reverse driving, moving/shared body derivatives, sensitivity and equivalent m/mm models. Solver algorithms remain unchanged.
+
 ### RelativeAngleConstraint (secondary)
 
 Two distinct bodies, possibly ground, and a finite prescribed relative orientation alpha (radians), without modulo wrapping. Phi = theta_B - theta_A - alpha, constant angular Jacobian, zero bias. Can combine with point-on-line to reproduce a suitable prism constraint mathematically, but does not create a Joint or a direct driver coordinate.

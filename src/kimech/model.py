@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, TypeVar, cast
 import numpy as np
 
 from ._geometry import as_vector2
-from .constraints import Constraint, DistanceConstraint, PointOnLineConstraint
+from .constraints import (
+    Constraint, CoordinateCouplingConstraint, DistanceConstraint, PointOnLineConstraint,
+)
 
 _ConstraintT = TypeVar("_ConstraintT", bound=Constraint)
 
@@ -218,6 +220,20 @@ class Mechanism:
     ) -> PointOnLineConstraint:
         """Register an ideal point-on-infinite-line equality."""
         return self.add_constraint(PointOnLineConstraint(point, line_point, axis, name))
+
+    def couple(
+        self,
+        joint_a: RevoluteJoint | PrismaticJoint,
+        joint_b: RevoluteJoint | PrismaticJoint,
+        *,
+        ratio: float,
+        offset: float = 0.0,
+        name: str | None = None,
+    ) -> CoordinateCouplingConstraint:
+        """Register a linear relation between two registered joint coordinates."""
+        return self.add_constraint(
+            CoordinateCouplingConstraint(joint_a, joint_b, ratio, offset, name)
+        )
 
     def topology(self) -> MechanismTopology:
         """Return a structural topology snapshot of the mechanism."""

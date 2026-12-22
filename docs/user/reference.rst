@@ -27,6 +27,9 @@ Core model
 .. autoclass:: kimech.PointOnLineConstraint
    :members:
 
+.. autoclass:: kimech.CoordinateCouplingConstraint
+   :members:
+
 .. autoclass:: kimech.Joint
    :members:
 

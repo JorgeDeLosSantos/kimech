@@ -12,7 +12,7 @@ from ._evaluators import EquationDimension, constraint_evaluator, coordinate_eva
 from .driver import KinematicDriver
 from ._drivers import normalize_drivers
 from .joints import PrismaticJoint
-from .constraints import Constraint, DistanceConstraint
+from .constraints import Constraint, CoordinateCouplingConstraint, DistanceConstraint
 from ._constraint_references import constraint_references
 from .model import Link, Mechanism, Point
 
@@ -104,6 +104,17 @@ def infer_characteristic_length(
     candidates: list[float] = [
         item.distance for item in joints if isinstance(item, DistanceConstraint)
     ]
+
+    # Mixed-dimensional ratios provide a physical linear scale even when
+    # both joint origins are coincident and no displacement is prescribed.
+    for item in joints:
+        if isinstance(item, CoordinateCouplingConstraint):
+            a_linear = isinstance(item.joint_a, PrismaticJoint)
+            b_linear = isinstance(item.joint_b, PrismaticJoint)
+            if b_linear:
+                candidates.append(abs(item.offset))
+            if a_linear != b_linear:
+                candidates.append(abs(item.ratio) if b_linear else 1.0 / abs(item.ratio))
 
     # Same-body structural spans are invariant to local/global frame origins.
     for points in grouped.values():

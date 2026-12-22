@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, TypeVar, cast
 import numpy as np
 
 from ._geometry import as_vector2
-from .constraints import Constraint
+from .constraints import Constraint, DistanceConstraint
 
 _ConstraintT = TypeVar("_ConstraintT", bound=Constraint)
 
@@ -138,7 +138,7 @@ class Mechanism:
         """Return the mechanical joints in constraint registration order."""
         from .joints import Joint
 
-        # Only the concrete R/P joints are currently supported by registration.
+        # Only R/P are mechanical joints; other permanent constraints are excluded.
         return cast(
             "tuple[RevoluteJoint | PrismaticJoint, ...]",
             tuple(item for item in self._constraints if isinstance(item, Joint)),
@@ -196,6 +196,17 @@ class Mechanism:
 
         joint = PrismaticJoint(point_a, point_b, axis_a=axis_a, axis_b=axis_b, name=name)
         return self.add_constraint(joint)
+
+    def distance(
+        self,
+        point_a: Point,
+        point_b: Point,
+        *,
+        distance: float,
+        name: str | None = None,
+    ) -> DistanceConstraint:
+        """Register an ideal fixed-distance equality between two body points."""
+        return self.add_constraint(DistanceConstraint(point_a, point_b, distance, name))
 
     def topology(self) -> MechanismTopology:
         """Return a structural topology snapshot of the mechanism."""

@@ -14,7 +14,7 @@ For plotting, animation, and GIF support:
 pip install "kimech[viz]"
 ```
 
-To test an unreleased development checkout (including the 0.8.0 branch before publication), install locally:
+To work with a development checkout or the source for a tagged release, install locally:
 
 ```bash
 pip install -e ".[dev,viz,docs]"

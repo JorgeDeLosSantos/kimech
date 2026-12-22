@@ -23,6 +23,13 @@ class ValidationReport:
         return not self.errors
 
 
+def _structural_equation_count(mechanism: Mechanism) -> int:
+    return sum(
+        len(constraint_evaluator(constraint).dimensions)
+        for constraint in mechanism.constraints
+    )
+
+
 def structural_mobility(mechanism: Mechanism) -> int:
     """Return nominal mobility, not the numerical nullity at a configuration.
 
@@ -32,11 +39,7 @@ def structural_mobility(mechanism: Mechanism) -> int:
     """
     if not isinstance(mechanism, Mechanism):
         raise TypeError("mechanism must be a Mechanism")
-    equation_count = sum(
-        len(constraint_evaluator(constraint).dimensions)
-        for constraint in mechanism.constraints
-    )
-    return 3 * len(mechanism.links) - equation_count
+    return mechanism.coordinate_count - mechanism.constraint_equation_count
 
 
 def validate_mechanism(mechanism: Mechanism) -> ValidationReport:

@@ -3,10 +3,15 @@
 ## Mechanism
 
 A {py:class}`~kimech.Mechanism` owns the ground body, mobile links, points, and
-permanent constraints. Kimech supports planar revolute and prismatic joints as well as ideal fixed-distance, point-on-line and coordinate coupling constraints.
+permanent constraints. Kimech supports planar revolute and prismatic joints as well as ideal fixed-distance, point-on-line, coordinate coupling and relative-angle constraints.
 
 The model is declarative: geometry and connectivity are defined first, then the
 solver operates on the completed mechanism.
+
+`mechanism.coordinate_count` counts mobile planar coordinates and
+`mechanism.constraint_equation_count` counts permanent scalar equations.
+Their difference is the nominal mobility returned by `mechanism.mobility()`.
+This count alone does not determine rank or prove solvability.
 
 ## Distance constraint
 
@@ -102,6 +107,16 @@ np.testing.assert_allclose(result.joint_coordinates(jb),
 The relation also supports rack-and-pinion (rotation to translation or vice versa) and coupled translations. A rack-and-pinion ratio in R/P order has units of length per radian; in P/R order it has units of radians per length. Offsets have the units of the second coordinate. Convert dimensioned ratios and offsets along with other lengths when changing units.
 
 The coupling removes one nominal degree of freedom, not one mechanical joint. It neither models tooth/contact geometry nor checks whether a physical transmission is feasible. Rotations remain continuous over multiple turns. The visualization does not invent gear geometry or a material connection for the coupling.
+
+## Relative angle
+
+A {py:class}`~kimech.RelativeAngleConstraint` holds the orientation of body B relative to body A at a prescribed finite angle in radians. The bodies must be distinct and can include ground. No reference points are needed, and angles are not wrapped modulo a full revolution.
+
+```python
+orientation = m.relative_angle(m.ground, yoke, angle=0.3)
+```
+
+Together with a suitable point-on-line relation, a relative angle can reproduce the two permanent equations of a prismatic joint. The two scalar constraints are not a mechanical joint, however, so they do not expose a prismatic coordinate or support directly driving that coordinate.
 
 ## Kinematic Driver
 

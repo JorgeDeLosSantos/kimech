@@ -2,7 +2,7 @@
 
 This guide connects the equations for a planar constrained mechanism with
 Kimech's public API. It applies to a single independent input and to fully
-prescribed Multi-DOF mechanisms in the **unreleased 0.8.0 branch**.
+prescribed Multi-DOF mechanisms in **Kimech 0.8.0**.
 
 ## Concept map
 

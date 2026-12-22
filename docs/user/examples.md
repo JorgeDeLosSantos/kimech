@@ -54,11 +54,11 @@ animation = animate(solution, fps=20)
 
 ## Google Colab
 
-Use a fresh runtime so Python does not reuse a previously imported package. Before release, select the integration branch only once the examples have been merged into it. After publication, the default repository branch contains the examples for the published version (use a release checkout for reproducibility).
+Use a fresh runtime so Python does not reuse a previously imported package. Once the release is tagged, clone the versioned checkout to reproduce the examples. During release preparation, use the integration branch `release/0.8.0` instead.
 
 ```text
-# Colab cell: clone the 0.8.0 integration branch before release.
-!git clone --depth 1 --branch release/0.8.0 https://github.com/JorgeDeLosSantos/kimech.git /content/kimech
+# Colab cell: clone the v0.8.0 release.
+!git clone --depth 1 --branch v0.8.0 https://github.com/JorgeDeLosSantos/kimech.git /content/kimech
 %pip install -e "/content/kimech[viz]"
 ```
 

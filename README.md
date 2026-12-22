@@ -6,7 +6,7 @@ Public documentation: https://jorgedelossantos.github.io/kimech/
 
 It provides declarative rigid-body models with revolute and prismatic joints and ideal geometric constraints, robust position/velocity/acceleration solving with one or more prescribed inputs, structural topology introspection, structured numerical diagnostics, driver-coordinate sensitivity analysis, and schematic plotting and animation.
 
-The **0.8.0 development branch** generalizes permanent constraints while preserving the 0.7.0 `solve(..., drivers=...)` interface. In addition to R/P joints it supports fixed distance, point-on-line, linear coordinate coupling and relative angle. See the [migration guide](docs/user/migration-0.8.0.md) and [API reference](docs/api.md). The new examples require the 0.8.0 checkout until publication.
+Kimech **0.8.0** generalizes permanent constraints while preserving the 0.7.0 `solve(..., drivers=...)` interface. In addition to R/P joints it supports fixed distance, point-on-line, linear coordinate coupling and relative angle. See the [migration guide](docs/user/migration-0.8.0.md) and [API reference](docs/api.md).
 
 ## Installation
 

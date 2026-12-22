@@ -286,3 +286,23 @@ Fifteen new parameterized cases are included. A local directed harness (not the 
 D11 was integrated as `71c1456`, with the user's local verification and successful tests CI (docs CI was not triggered by the D11 test/internal-design-only change). H3 is closed; feature scope is frozen.
 
 D12 provides the public migration guide, updated theory-to-API equation catalog and scalar counting rule, current README/user navigation, and five runnable examples (reduced four-bar, Scotch yoke including relative-angle decomposition, rotating slot, four coordinate coupling combinations, and mixed Multi-DOF). Each example exposes an analysis function and performs numerical checks; five smoke cases are added to the normal test suite. All five scripts and a directed local harness of 399 cases passed. Documentation CI remains the build gate; Colab instructions are provided for external verification, not a claim of execution in Colab. Version metadata and the published changelog remain D13 work. No production modules are changed.
+
+
+### D13 release preparation
+
+D12 was integrated as `18cac73` after successful tests and docs CI (487
+tests on Python 3.11 and 3.12), with the user's example checks. The
+documentation build failure due to Python highlighting of Colab magic/shell
+syntax was corrected without changing the commands.
+
+The release candidate synchronizes distribution and runtime version metadata
+to 0.8.0, updates the version test, changelog and public documentation, and
+extends the isolated wheel smoke test to run all five generalized examples.
+Python example scripts are included in the source distribution and checked
+by CI; the wheel continues to contain the library. No solver or domain
+functionality is changed. The established `publish` workflow builds
+distributions from the published GitHub release and uploads via PyPI Trusted
+Publishing. The final CI, local verification, merge into main, release tag
+`v0.8.0`, GitHub release publication, PyPI publication and final Vault record
+remain separate gates. Neither a published release nor a successful upload
+is asserted at candidate preparation.

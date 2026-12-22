@@ -1,6 +1,6 @@
 # Kimech — Package structure and public API
 
-> Status: public API prepared for `0.7.0` (publication pending).
+> Status: public API on the development branch for `0.8.0` (unreleased).
 >
 > Kimech `0.7.0` intentionally breaks the older `0.6.x` `driver=` API. See [`CHANGELOG.md`](../CHANGELOG.md) for migration guidance. [`study-0.6.0-kinematic-driver.md`](study-0.6.0-kinematic-driver.md) is historical.
 
@@ -46,6 +46,7 @@ src/
 └── kimech/
     ├── __init__.py
     ├── model.py
+    ├── constraints.py
     ├── joints.py
     ├── driver.py
     ├── topology.py
@@ -70,6 +71,7 @@ The package remains intentionally flat. Mechanism-specific solver classes, backe
 ### Module responsibilities
 
 - `model.py` owns `Mechanism`, `Link`, `Ground`, and `Point`, including topology and local point geometry. Models do not store solved state or perform numerical solves.
+- `constraints.py` owns the public `Constraint` base and immutable `DistanceConstraint`.
 - `joints.py` owns immutable `RevoluteJoint` and `PrismaticJoint` domain objects.
 - `driver.py` owns `KinematicDriver`, the prescribed kinematic coordinate and its optional differential data.
 - `topology.py` owns immutable-from-the-caller's-perspective structural topology snapshots through `MechanismTopology`.
@@ -94,7 +96,10 @@ The public core surface is available from `kimech`:
 ```python
 from kimech import (
     Configuration,
+    Constraint,
+    DistanceConstraint,
     Ground,
+    Joint,
     KinematicDriver,
     DriverSensitivity,
     InvalidModelError,
@@ -152,18 +157,23 @@ class Mechanism:
     def links(self) -> tuple[Link, ...]: ...
 
     @property
+    def constraints(self) -> tuple[Constraint, ...]: ...
+
+    @property
     def joints(self) -> tuple[RevoluteJoint | PrismaticJoint, ...]: ...
 
     def add_link(self, name: str) -> Link: ...
     def revolute(...) -> RevoluteJoint: ...
     def prismatic(...) -> PrismaticJoint: ...
+    def distance(point_a, point_b, *, distance: float, name=None) -> DistanceConstraint: ...
+    def add_constraint(self, constraint: Constraint) -> Constraint: ...
     def topology(self) -> MechanismTopology: ...
     def mobility(self) -> int: ...
     def validate(self) -> ValidationReport: ...
     def __getitem__(self, name: str) -> Link: ...
 ```
 
-`links` and `joints` are tuples in deterministic creation order. Both prismatic axes are explicit and required.
+`links` and `constraints` are tuples in deterministic registration order. `joints` is the filtered view of mechanical joints, preserving order and identity. Both prismatic axes are explicit and required.
 
 ### `Link`, `Ground`, and `Point`
 
@@ -183,6 +193,20 @@ A `Point` exposes `name`, `body`, and `local`. `local` returns a safe NumPy copy
 
 `PrismaticJoint` additionally stores normalized local `axis_a` and `axis_b`. `axis_a` defines the sign of the natural prismatic coordinate and its derivatives.
 
+
+### Distance constraints
+
+`DistanceConstraint(point_a, point_b, distance, name=None)` is an immutable permanent relation, not a joint. Its two points must be on distinct bodies in the same mechanism, and the distance must be a finite positive scalar in the model's length units. Both reference points must be registered on their bodies before the constraint is registered.
+
+```python
+from kimech import DistanceConstraint
+
+span = mechanism.distance(point_a, point_b, distance=150.0, name="AB")
+# Equivalent construction (register once, instead of the factory):
+# span = mechanism.add_constraint(DistanceConstraint(point_a, point_b, 150.0))
+```
+
+Each distance contributes one equation, `dot(r_B - r_A, r_B - r_A) - distance**2 = 0`, and no mobile link or driver coordinate. Use a revolute joint for point coincidence rather than prescribing zero distance. It is included in `mechanism.constraints`, structural mobility, dependency validation and solve snapshots, but not `mechanism.joints` or the mechanical joint graph. Dedicated visualization overlays are deferred to D09.
 
 ### Structural topology
 
@@ -746,7 +770,7 @@ report.warnings
 report.is_valid
 ```
 
-The mobility value is the planar lower-pair structural estimate. Validation does not promise complete detection of redundant constraints, special geometric degeneracies, toggles, or singularities.
+The mobility value is the nominal count of planar generalized coordinates minus permanent scalar equations. A distance contributes one row, while each R/P joint contributes two. Validation does not promise complete detection of redundant constraints, special geometric degeneracies, toggles, or singularities.
 
 ## 15. Visualization
 

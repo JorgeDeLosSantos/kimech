@@ -58,8 +58,11 @@ Indexing returns a {py:class}`~kimech.Configuration`; slicing returns another
 
 Solve-generated solutions expose {py:class}`~kimech.SolveDiagnostics`.
 Condition numbers, ranks, singular values, residuals, accepted strategies, and
-subdivision counts describe the selected formulation. `joint_ranks` and
-`rank_issues` distinguish geometric rank loss from dependent drivers.
+subdivision counts describe the selected formulation. `constraint_ranks` and
+`rank_issues` distinguish permanent rank loss from dependent drivers.
+`instantaneous_mobilities` gives the linearized nullity at accepted samples;
+it need not coincide with nominal mobility or finite mobility. `joint_ranks`
+remains a compatibility alias.
 
 ## Driver-coordinate sensitivity
 

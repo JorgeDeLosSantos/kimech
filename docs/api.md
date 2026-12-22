@@ -71,7 +71,7 @@ The package remains intentionally flat. Mechanism-specific solver classes, backe
 ### Module responsibilities
 
 - `model.py` owns `Mechanism`, `Link`, `Ground`, and `Point`, including topology and local point geometry. Models do not store solved state or perform numerical solves.
-- `constraints.py` owns the public `Constraint` base and immutable `DistanceConstraint`.
+- `constraints.py` owns the public `Constraint` base and immutable `DistanceConstraint` and `PointOnLineConstraint`.
 - `joints.py` owns immutable `RevoluteJoint` and `PrismaticJoint` domain objects.
 - `driver.py` owns `KinematicDriver`, the prescribed kinematic coordinate and its optional differential data.
 - `topology.py` owns immutable-from-the-caller's-perspective structural topology snapshots through `MechanismTopology`.
@@ -98,6 +98,7 @@ from kimech import (
     Configuration,
     Constraint,
     DistanceConstraint,
+    PointOnLineConstraint,
     Ground,
     Joint,
     KinematicDriver,
@@ -166,6 +167,7 @@ class Mechanism:
     def revolute(...) -> RevoluteJoint: ...
     def prismatic(...) -> PrismaticJoint: ...
     def distance(point_a, point_b, *, distance: float, name=None) -> DistanceConstraint: ...
+    def point_on_line(point, line_point, *, axis, name=None) -> PointOnLineConstraint: ...
     def add_constraint(self, constraint: Constraint) -> Constraint: ...
     def topology(self) -> MechanismTopology: ...
     def mobility(self) -> int: ...
@@ -207,6 +209,20 @@ span = mechanism.distance(point_a, point_b, distance=150.0, name="AB")
 ```
 
 Each distance contributes one equation, `dot(r_B - r_A, r_B - r_A) - distance**2 = 0`, and no mobile link or driver coordinate. Use a revolute joint for point coincidence rather than prescribing zero distance. It is included in `mechanism.constraints`, structural mobility, dependency validation and solve snapshots, but not `mechanism.joints` or the mechanical joint graph. Dedicated visualization overlays are deferred to D09.
+
+### Point-on-line constraints
+
+`PointOnLineConstraint(point, line_point, axis, name=None)` is an immutable scalar relation. The point and line anchor must be registered on distinct bodies in the same mechanism. The axis is a finite nonzero local direction on the line anchor's body and is normalized; the guide may be fixed or move and rotate.
+
+```python
+from kimech import PointOnLineConstraint
+
+slot = mechanism.point_on_line(point, line_point, axis=(0, 1), name="slot")
+# Equivalent construction (register once, instead of the factory):
+# slot = mechanism.add_constraint(PointOnLineConstraint(point, line_point, (0, 1)))
+```
+
+The equation is `dot(normal, r_point - r_line_point) = 0`, where the normal rotates with the guide body. The line is infinite: there are no bounds, contact forces, or relative orientation restrictions. Unlike a prismatic joint, this adds one equation, not two. It belongs to `mechanism.constraints`, not `mechanism.joints`, and is not a driver coordinate or a mechanical graph edge. Dedicated overlays are deferred to D09.
 
 ### Structural topology
 

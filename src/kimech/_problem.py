@@ -13,10 +13,8 @@ from ._drivers import normalize_drivers
 from ._geometry_context import GeometryEvaluation, GeometryLayout
 from ._scaling import NumericalScaling, build_numerical_scaling
 from .driver import KinematicDriver
-from .joints import PrismaticJoint, RevoluteJoint
+from .constraints import Constraint
 from .model import Link, Mechanism
-
-_Joint = RevoluteJoint | PrismaticJoint
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,7 +26,7 @@ class PreparedProblem:
     """
 
     links: tuple[Link, ...]
-    constraints: tuple[_Joint, ...]
+    constraints: tuple[Constraint, ...]
     drivers: tuple[KinematicDriver, ...]
     geometry: GeometryLayout
     equations: EquationLayout
@@ -74,14 +72,12 @@ class PreparedProblem:
 def prepare_problem(
     mechanism: Mechanism,
     links: tuple[Link, ...],
-    constraints: tuple[_Joint, ...],
+    constraints: tuple[Constraint, ...],
     drivers: KinematicDriver | Sequence[KinematicDriver],
 ) -> PreparedProblem:
     """Prepare an explicit ordered snapshot without consulting future additions."""
     _validate_snapshots(mechanism, links, constraints)
     selected = normalize_drivers(drivers)
-    if len({id(constraint) for constraint in constraints}) != len(constraints):
-        raise ValueError("constraints snapshot must not contain duplicates")
     for driver in selected:
         if not any(driver.joint is constraint for constraint in constraints):
             raise ValueError("driver joint must be included in the constraints snapshot")

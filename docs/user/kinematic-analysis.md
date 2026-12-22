@@ -74,6 +74,23 @@ Kimech uses a scaled (dimensionless) Jacobian to solve and diagnose the
 constraints. Numerical rank classification is local to the evaluated
 configuration; equation counting alone cannot establish independence.
 
+## Permanent equation catalog
+
+All body angles are unwrapped radians. Let `r_A` denote the global position of point A, `theta_A` the pose angle of its body, and `e_A = R(theta_A) axis_A` a normalized local axis rotated into global coordinates. Its +90-degree perpendicular is `n_A`. Natural coordinates are `h_R = theta_B - theta_A` and `h_P = dot(e_A, r_B - r_A)`.
+
+| Relation | Permanent residual | Rows and dimensions |
+|---|---|---|
+| Revolute | `r_A - r_B` | 2 length |
+| Prismatic | `dot(n_A, r_B - r_A)`; `theta_B - theta_A + beta_B - beta_A` | 1 length, 1 angle |
+| Distance | `dot(r_B - r_A, r_B - r_A) - d**2` | 1 length squared |
+| Point on line | `dot(n_A, r_P - r_A)` | 1 length |
+| Coordinate coupling | `h_B - k*h_A - c` | 1 in units of coordinate B |
+| Relative angle | `theta_B - theta_A - alpha` | 1 angle |
+
+For the prismatic relation, `beta_B - beta_A` is the principal signed angle between the two local axes, as fixed in the reference frames. For point-on-line, A is the line anchor, and P is the constrained point. A driver contributes a separate equation `h - u = 0`.
+
+Kimech assembles analytical Jacobians and acceleration-bias terms from shared geometric primitives. A rotating line axis therefore contributes its own first and second derivatives; treating it as a constant global axis would produce incorrect velocities and accelerations. The acceleration bias is the directional second derivative of the residual with respect to the current generalized velocity, not an externally prescribed acceleration. Each row is scaled according to its physical dimension; when converting metres to millimetres, also convert length-valued offsets and mixed-dimensional coupling ratios.
+
 ## Minimal API cheat sheet
 
 ```python
@@ -117,8 +134,10 @@ The snippet assumes that `joint1`, `joint2`, `point_p`, the input arrays,
 A required invariant for the current solver is
 
 ```text
-2 × number_of_joints + number_of_drivers == 3 × number_of_mobile_links
+mechanism.constraint_equation_count + number_of_drivers == mechanism.coordinate_count
 ```
+
+For R/P-only mechanisms this reduces to two equations per joint. General constraints each contribute one equation. Exactly that many independent driver equations as the nominal mobility is necessary, but not sufficient for a regular solution. At least one driver is required.
 
 All drivers must refer to distinct joint objects in the mechanism and share
 the same number of position samples. To request generalized velocity or

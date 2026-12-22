@@ -3,10 +3,41 @@
 ## Mechanism
 
 A {py:class}`~kimech.Mechanism` owns the ground body, mobile links, points, and
-joints. Kimech currently supports planar revolute and prismatic joints.
+permanent constraints. Kimech supports planar revolute and prismatic joints and an ideal fixed-distance constraint.
 
 The model is declarative: geometry and connectivity are defined first, then the
 solver operates on the completed mechanism.
+
+## Distance constraint
+
+A {py:class}`~kimech.DistanceConstraint` maintains a prescribed positive distance between two points without introducing a rigid link. For example, a four-bar can be reduced to two mobile links connected to ground by revolute joints, with the coupler represented by one scalar distance equation:
+
+```python
+import numpy as np
+from kimech import Mechanism, KinematicDriver, solve
+
+m = Mechanism("reduced four-bar")
+a = m.ground.add_point("A", (0, 0))
+d = m.ground.add_point("D", (4, 0))
+crank = m.add_link("crank")
+rocker = m.add_link("rocker")
+input_joint = m.revolute(a, crank.add_point("A", (0, 0)))
+output_joint = m.revolute(d, rocker.add_point("D", (0, 0)))
+b = crank.add_point("B", (1, 0))
+c = rocker.add_point("C", (2, 0))
+span = m.distance(b, c, distance=3.0, name="BC")
+
+assert m.mobility() == 1  # 6 coordinates - 5 permanent equations
+result = solve(
+    m,
+    drivers=KinematicDriver(input_joint, position=np.linspace(1.0, 1.5, 20),
+                            velocity=0.5, acceleration=0.0),
+    initial_guess={crank: (0, 0, 1.0), rocker: (4, 0, 1.9)},
+)
+rocker_angles = result.joint_coordinates(output_joint)
+```
+
+The two models describe the same motion of the crank and rocker on the same assembly branch, but the reduced model has no coupler body or coupler pose. The distance itself is not a driver. Distance-specific drawing overlays will be added separately; this example focuses on the numerical analysis.
 
 ## Kinematic Driver
 

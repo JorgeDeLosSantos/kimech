@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 
 from kimech import Configuration, KinematicDriver, KinematicSolution, KinematicSolveError, Mechanism, solve
-from kimech._differential import solve_driver_tangent
-from kimech._scaling import build_numerical_scaling
+from kimech._differential import solve_prepared_tangent
+from kimech._problem import prepare_problem
 
 
 def _single_revolute():
@@ -284,25 +284,13 @@ def test_input_tangent_is_derivative_with_respect_to_driver_coordinate():
         ),
         initial_guess=guess,
     )[0]
-    links = mechanism.links
-    joints = mechanism.joints
-    driver = KinematicDriver(joint, position=0.7)
-    scaling = build_numerical_scaling(
-        mechanism,
-        links,
-        joints,
-        driver,
+    problem = prepare_problem(
+        mechanism, mechanism.links, mechanism.constraints,
+        KinematicDriver(joint, position=0.7),
     )
 
-    tangent = solve_driver_tangent(
-        mechanism,
-        links,
-        joints,
-        driver,
-        config.coordinates,
-        0.7,
-        scaling,
-    )
+    tangent = solve_prepared_tangent(problem, config.coordinates, 0.7)
 
     np.testing.assert_allclose(tangent, [0.0, 0.0, 1.0], atol=1e-12)
     assert config.body_pose(link)[2] == pytest.approx(0.7)
+

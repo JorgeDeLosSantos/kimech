@@ -11,6 +11,7 @@ import numpy as np
 from ._geometry import as_vector2
 from .constraints import (
     Constraint, CoordinateCouplingConstraint, DistanceConstraint, PointOnLineConstraint,
+    RelativeAngleConstraint,
 )
 
 _ConstraintT = TypeVar("_ConstraintT", bound=Constraint)
@@ -146,6 +147,18 @@ class Mechanism:
             tuple(item for item in self._constraints if isinstance(item, Joint)),
         )
 
+    @property
+    def coordinate_count(self) -> int:
+        """Number of mobile planar generalized coordinates (three per link)."""
+        return 3 * len(self._links)
+
+    @property
+    def constraint_equation_count(self) -> int:
+        """Number of permanent scalar equations, excluding drivers."""
+        from .validation import _structural_equation_count
+
+        return _structural_equation_count(self)
+
     def add_constraint(self, constraint: _ConstraintT) -> _ConstraintT:
         """Register a supported constraint and return the same instance.
 
@@ -234,6 +247,17 @@ class Mechanism:
         return self.add_constraint(
             CoordinateCouplingConstraint(joint_a, joint_b, ratio, offset, name)
         )
+
+    def relative_angle(
+        self,
+        body_a: Link | Ground,
+        body_b: Link | Ground,
+        *,
+        angle: float,
+        name: str | None = None,
+    ) -> RelativeAngleConstraint:
+        """Register a prescribed unwrapped relative body orientation."""
+        return self.add_constraint(RelativeAngleConstraint(body_a, body_b, angle, name))
 
     def topology(self) -> MechanismTopology:
         """Return a structural topology snapshot of the mechanism."""

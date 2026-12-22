@@ -71,7 +71,7 @@ The package remains intentionally flat. Mechanism-specific solver classes, backe
 ### Module responsibilities
 
 - `model.py` owns `Mechanism`, `Link`, `Ground`, and `Point`, including topology and local point geometry. Models do not store solved state or perform numerical solves.
-- `constraints.py` owns the public `Constraint` base and immutable `DistanceConstraint`, `PointOnLineConstraint`, and `CoordinateCouplingConstraint`.
+- `constraints.py` owns the public `Constraint` base and immutable `DistanceConstraint`, `PointOnLineConstraint`, `CoordinateCouplingConstraint`, and `RelativeAngleConstraint`.
 - `joints.py` owns immutable `RevoluteJoint` and `PrismaticJoint` domain objects.
 - `driver.py` owns `KinematicDriver`, the prescribed kinematic coordinate and its optional differential data.
 - `topology.py` owns immutable-from-the-caller's-perspective structural topology snapshots through `MechanismTopology`.
@@ -99,6 +99,7 @@ from kimech import (
     Constraint,
     DistanceConstraint,
     CoordinateCouplingConstraint,
+    RelativeAngleConstraint,
     PointOnLineConstraint,
     Ground,
     Joint,
@@ -170,6 +171,11 @@ class Mechanism:
     def distance(point_a, point_b, *, distance: float, name=None) -> DistanceConstraint: ...
     def point_on_line(point, line_point, *, axis, name=None) -> PointOnLineConstraint: ...
     def couple(joint_a, joint_b, *, ratio: float, offset: float = 0.0, name=None) -> CoordinateCouplingConstraint: ...
+    def relative_angle(body_a, body_b, *, angle: float, name=None) -> RelativeAngleConstraint: ...
+    @property
+    def coordinate_count(self) -> int: ...
+    @property
+    def constraint_equation_count(self) -> int: ...
     def add_constraint(self, constraint: Constraint) -> Constraint: ...
     def topology(self) -> MechanismTopology: ...
     def mobility(self) -> int: ...
@@ -177,7 +183,7 @@ class Mechanism:
     def __getitem__(self, name: str) -> Link: ...
 ```
 
-`links` and `constraints` are tuples in deterministic registration order. `joints` is the filtered view of mechanical joints, preserving order and identity. Both prismatic axes are explicit and required.
+`links` and `constraints` are tuples in deterministic registration order. `joints` is the filtered view of mechanical joints, preserving order and identity. Both prismatic axes are explicit and required. The read-only `coordinate_count` is three per mobile link; `constraint_equation_count` is the number of permanent scalar equations, not the number of constraint objects. Neither includes drivers. `mobility()` is their difference, not a numerical rank or proof of finite mobility.
 
 ### `Link`, `Ground`, and `Point`
 
@@ -240,6 +246,16 @@ transmission = mechanism.couple(joint_a, joint_b, ratio=-2.0, offset=0.3)
 ```
 
 R/R, R/P, P/R and P/P are supported. The equation has the second coordinate's dimension. Angular coordinates are continuous, not wrapped modulo 2π. A coupling adds one permanent equation, not a joint, graph edge or driver coordinate. Either joint can be driven, provided the complete mechanism has independent drivers. No gear profile, contact, center distance, or mechanical transmission feasibility is checked.
+
+### Relative angle
+
+`RelativeAngleConstraint(body_a, body_b, angle, name=None)` prescribes `theta_b - theta_a = angle`, with a finite angle in radians and no modulo wrapping. The distinct bodies must be registered in the same mechanism; either can be ground, and no points are required.
+
+```python
+orientation = mechanism.relative_angle(mechanism.ground, link, angle=0.3)
+```
+
+This relation adds one angular equation. Combined with point-on-line it can reproduce the permanent equations of a suitably oriented prismatic joint, but it creates neither a mechanical joint nor a natural joint coordinate that can be driven. It does not create a material connection or a separate visual overlay.
 
 ### Structural topology
 

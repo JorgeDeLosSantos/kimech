@@ -30,6 +30,9 @@ Core model
 .. autoclass:: kimech.CoordinateCouplingConstraint
    :members:
 
+.. autoclass:: kimech.RelativeAngleConstraint
+   :members:
+
 .. autoclass:: kimech.Joint
    :members:
 

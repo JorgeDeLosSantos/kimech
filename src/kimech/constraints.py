@@ -168,3 +168,51 @@ class CoordinateCouplingConstraint(Constraint):
     def bodies(self) -> tuple[Link | Ground, ...]:
         """Return unique dependencies in joint-A then joint-B body order."""
         return tuple(dict.fromkeys((*self.joint_a.bodies, *self.joint_b.bodies)))
+
+
+@dataclass(frozen=True, slots=True)
+class RelativeAngleConstraint(Constraint):
+    """Prescribe theta_b - theta_a = angle between distinct planar bodies.
+
+    Angles are in radians and remain unwrapped, as do joint coordinates.
+    This scalar relation is not a joint and requires no reference points.
+    """
+
+    body_a: Link | Ground
+    body_b: Link | Ground
+    angle: float
+    name: str | None = None
+
+    def __post_init__(self) -> None:
+        from .model import Ground, Link
+
+        if not isinstance(self.body_a, (Ground, Link)) or not isinstance(self.body_b, (Ground, Link)):
+            raise TypeError("relative angle requires Link or Ground bodies")
+        if self.body_a is self.body_b:
+            raise ValueError("relative angle requires two distinct bodies")
+        if self.body_a.mechanism is not self.body_b.mechanism:
+            raise ValueError("relative angle bodies must belong to the same mechanism")
+
+        try:
+            value = np.asarray(self.angle, dtype=float)
+        except (TypeError, ValueError) as error:
+            raise TypeError("angle must be a numeric scalar") from error
+        if value.shape != ():
+            raise ValueError("angle must be a scalar")
+        angle = float(value)
+        if not np.isfinite(angle):
+            raise ValueError("angle must be finite")
+        object.__setattr__(self, "angle", angle)
+
+        if self.name is not None:
+            if not isinstance(self.name, str):
+                raise TypeError("constraint name must be a string or None")
+            name = self.name.strip()
+            if not name:
+                raise ValueError("constraint name must not be empty")
+            object.__setattr__(self, "name", name)
+
+    @property
+    def bodies(self) -> tuple[Link | Ground, Link | Ground]:
+        """Return the reference body followed by the second body."""
+        return self.body_a, self.body_b

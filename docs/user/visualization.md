@@ -29,6 +29,7 @@ do **not** represent added physical bodies or constraints.
 - **Distance:** thin purple dashed segment between the two reference points, not a material bar or a pair of revolute markers.
 - **Point on line:** teal dash-dot guide and an open diamond at the constrained point. The guide follows its anchor body's pose and shows a representative section of the infinite line; endpoints are not physical stops.
 - **Coordinate coupling:** no invented gear or material connection is drawn.
+- **Relative angle:** reflected in the solved body poses, without a separate overlay.
 
 The overlays are enabled by default. They do not expand the viewport. Set `show_constraint_overlays=False` to hide them in both `plot()` and `animate()` without hiding normal joint graphics or changing the underlying body scaffolds.
 

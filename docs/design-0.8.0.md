@@ -69,6 +69,7 @@ Illustrative public API (signature details confirmed during implementation):
 from kimech import (
     Constraint, Joint, RevoluteJoint, PrismaticJoint,
     DistanceConstraint, PointOnLineConstraint, CoordinateCouplingConstraint,
+    RelativeAngleConstraint,
 )
 
 mechanism.constraints
@@ -80,7 +81,7 @@ mechanism.add_constraint(constraint)
 mechanism.distance(point_a, point_b, distance=150.0, name="AB")
 mechanism.point_on_line(point, line_point, axis=(1, 0), name="slot")
 mechanism.couple(joint_a, joint_b, ratio=-2.0, offset=0.0, name="transmission")
-# Secondary, if included:
+# Secondary features included in D10:
 mechanism.relative_angle(body_a, body_b, angle=0.0)
 ```
 
@@ -164,9 +165,11 @@ Rotations are continuous, not wrapped modulo 2*pi. k has units B/A; c has units 
 
 D08 implements the four combinations using the same coordinate evaluators as drivers and a linear combination of their values, Jacobians and acceleration biases. Reference metadata contains both joint identities and their unique body dependencies. The row dimension follows coordinate B. Characteristic-length inference includes a translational offset and the length scale implied by a mixed-dimensional ratio (absolute R/P ratio or reciprocal absolute P/R ratio), including geometry-free mechanisms. Numerical regressions cover positive and negative ratios, explicit phase, multiple turns, reverse driving, moving/shared body derivatives, sensitivity and equivalent m/mm models. Solver algorithms remain unchanged.
 
-### RelativeAngleConstraint (secondary)
+### RelativeAngleConstraint (secondary, implemented)
 
 Two distinct bodies, possibly ground, and a finite prescribed relative orientation alpha (radians), without modulo wrapping. Phi = theta_B - theta_A - alpha, constant angular Jacobian, zero bias. Can combine with point-on-line to reproduce a suitable prism constraint mathematically, but does not create a Joint or a direct driver coordinate.
+
+D10 reuses the relative-rotation evaluator with an explicit angular target. It registers two body dependencies and no points or joint dependencies. Direct and numerical tests verify the scalar equation, angular Jacobian and zero bias, unwrapped angles, and equivalence of point-on-line plus relative angle to the permanent prismatic equations, including full position, velocity, acceleration and sensitivity solutions in meters and millimeters.
 
 ## Validation, mobility and diagnostics
 
@@ -201,7 +204,14 @@ D09 implements shared overlays for static plots and animation, enabled by defaul
 | F07 | Generalized mobility, validation and diagnostics |
 | F08 | Results and basic visualization integration |
 
-Secondary, non-blocking: S01 relative angle; S02 show/hide overlays; S03 simple structural summary; S04 assess undriven zero-mobility analysis (defer if history/solution redesign needed); S05 optional coupling annotations. Prefer S01/S02 if inexpensive. These are cost hypotheses, not promises.
+Secondary scope disposition (D10):
+- S01 implemented: relative angle, one scalar angular row using existing rotation evaluation.
+- S02 implemented in D09: show/hide geometric constraint overlays.
+- S03 implemented: read-only `coordinate_count` and `constraint_equation_count` expose the inputs of nominal mobility. Counting remains based on evaluator dimensions; no new summary container or graph API.
+- S04 deferred: driver normalization currently requires at least one driver; position/differential histories and KinematicSolution construction assume an existing driver history. An undriven equilibrium/configuration API would require an explicit result/sample contract, not a special-case silent driver. Zero nominal mobility remains a valid structural count but is not supported by the current solve API.
+- S05 deferred: coordinate-coupling annotations are optional and require choices about labels, layout and overlapping constraints; the 0.8.0 visualization intentionally does not draw fictitious transmission geometry.
+
+No further secondary features before D11 acceptance.
 
 Infrastructure improvements (not claims of newly reproduced 0.7 bugs): M01 eliminate fixed 2*len(joints) row counts; M02 exact ownership/identity validation; M03 dimension-aware scaling; M04 dependency-aware connectivity; M05 rank diagnostics; M06 solution constraint snapshots; M07 sensitivity on generalized assembly; M08 accurate errors; M09 m/mm consistency.
 

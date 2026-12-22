@@ -11,6 +11,7 @@ import numpy as np
 from ._geometry import perpendicular
 from .constraints import (
     Constraint, CoordinateCouplingConstraint, DistanceConstraint, PointOnLineConstraint,
+    RelativeAngleConstraint,
 )
 from ._geometry_context import GeometryEvaluation, GeometryPrimitive
 from .joints import PrismaticJoint, RevoluteJoint
@@ -82,10 +83,12 @@ class _RevoluteEvaluator:
 class _RelativeRotation:
     body_a: Link | Ground
     body_b: Link | Ground
+    target: float = 0.0
     dimensions = (EquationDimension.ANGLE,)
 
     def value(self, context: GeometryEvaluation) -> np.ndarray:
-        return context.orientation(self.body_b).value - context.orientation(self.body_a).value
+        return (context.orientation(self.body_b).value
+                - context.orientation(self.body_a).value - self.target)
 
     def jacobian(self, context: GeometryEvaluation) -> np.ndarray:
         return _difference_jacobian(
@@ -213,6 +216,8 @@ class _CoordinateCouplingEvaluator:
 
 def constraint_evaluator(joint: Constraint) -> Evaluator:
     """Select the analytical evaluator of a currently supported permanent relation."""
+    if isinstance(joint, RelativeAngleConstraint):
+        return _RelativeRotation(*joint.bodies, target=joint.angle)
     if isinstance(joint, CoordinateCouplingConstraint):
         return _CoordinateCouplingEvaluator(
             coordinate_evaluator(joint.joint_a), coordinate_evaluator(joint.joint_b),

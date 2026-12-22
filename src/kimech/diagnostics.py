@@ -25,6 +25,11 @@ class SolveDiagnosticSummary:
     minimum_joint_rank: int | None = None
     rank_issue_counts: tuple[tuple[str, int], ...] = ()
 
+    @property
+    def minimum_constraint_rank(self) -> int | None:
+        """Minimum permanent-constraint rank (legacy: minimum_joint_rank)."""
+        return self.minimum_joint_rank
+
 
 class SolveDiagnostics:
     """Numerical diagnostics recorded for an ordered kinematic solution.
@@ -42,7 +47,9 @@ class SolveDiagnostics:
         "_strategies",
         "_corrector_attempts",
         "_residual_norms",
-        "_joint_ranks",
+        "_constraint_ranks",
+        "_coordinate_count",
+        "_constraint_row_count",
         "_rank_issues",
     )
 
@@ -58,6 +65,9 @@ class SolveDiagnostics:
         residual_norms=None,
         joint_ranks=None,
         rank_issues=None,
+        constraint_ranks=None,
+        coordinate_count: int | None = None,
+        constraint_row_count: int | None = None,
     ) -> None:
         condition = _condition_array(condition_numbers)
         minimum = _finite_float_array(
@@ -95,14 +105,31 @@ class SolveDiagnostics:
             )
         )
 
-        joint_rank = None if joint_ranks is None else _rank_array(joint_ranks)
+        if joint_ranks is not None and constraint_ranks is not None:
+            raise ValueError("supply constraint_ranks or joint_ranks, not both")
+        permanent = constraint_ranks if constraint_ranks is not None else joint_ranks
+        constraint_rank = None if permanent is None else _rank_array(permanent)
+        for name, count in (
+            ("coordinate_count", coordinate_count),
+            ("constraint_row_count", constraint_row_count),
+        ):
+            if count is not None and (not isinstance(count, int) or count < 0):
+                raise ValueError(f"{name} must be a non-negative integer or None")
         issues = None if rank_issues is None else _rank_issue_array(rank_issues)
 
         if minimum.shape != condition.shape or rank.shape != condition.shape:
             raise ValueError("all diagnostic histories must have the same shape")
-        for optional in (subdivisions, strategy, attempts, residual_history, joint_rank, issues):
+        for optional in (subdivisions, strategy, attempts, residual_history, constraint_rank, issues):
             if optional is not None and optional.shape != condition.shape:
                 raise ValueError("all diagnostic histories must have the same shape")
+
+        if coordinate_count is not None and np.any(rank > coordinate_count):
+            raise ValueError("rank cannot exceed coordinate_count")
+        if constraint_rank is not None:
+            if np.any(constraint_rank > rank):
+                raise ValueError("constraint rank cannot exceed full rank")
+            if constraint_row_count is not None and np.any(constraint_rank > constraint_row_count):
+                raise ValueError("constraint rank cannot exceed constraint_row_count")
 
         self._condition_numbers = condition
         self._min_singular_values = minimum
@@ -111,7 +138,9 @@ class SolveDiagnostics:
         self._strategies = strategy
         self._corrector_attempts = attempts
         self._residual_norms = residual_history
-        self._joint_ranks = joint_rank
+        self._constraint_ranks = constraint_rank
+        self._coordinate_count = coordinate_count
+        self._constraint_row_count = constraint_row_count
         self._rank_issues = issues
 
     @property
@@ -130,13 +159,56 @@ class SolveDiagnostics:
         return self._ranks.copy()
 
     @property
+    def constraint_ranks(self) -> np.ndarray | None:
+        """Return numerical ranks of all permanent scaled constraint rows."""
+        return None if self._constraint_ranks is None else self._constraint_ranks.copy()
+
+    @property
     def joint_ranks(self) -> np.ndarray | None:
-        """Return scaled geometric-constraint Jacobian ranks, if recorded."""
-        return None if self._joint_ranks is None else self._joint_ranks.copy()
+        """Compatibility alias for constraint_ranks (includes non-joint rows)."""
+        return self.constraint_ranks
+
+    @property
+    def coordinate_count(self) -> int | None:
+        """Number of generalized coordinates in the analyzed snapshot."""
+        return self._coordinate_count
+
+    @property
+    def constraint_row_count(self) -> int | None:
+        """Number of permanent scalar constraint rows in the snapshot."""
+        return self._constraint_row_count
+
+    @property
+    def nominal_mobility(self) -> int | None:
+        """Return the count-based mobility of the analyzed snapshot."""
+        if self.coordinate_count is None or self.constraint_row_count is None:
+            return None
+        return self.coordinate_count - self.constraint_row_count
+
+    @property
+    def instantaneous_mobilities(self) -> np.ndarray | None:
+        """Return linearized nullities at accepted configurations, not finite DOFs."""
+        if self.coordinate_count is None or self._constraint_ranks is None:
+            return None
+        return self.coordinate_count - self._constraint_ranks
+
+    @property
+    def constraint_rank_deficiencies(self) -> np.ndarray | None:
+        """Return the number of locally dependent permanent scalar rows."""
+        if self.constraint_row_count is None or self._constraint_ranks is None:
+            return None
+        return self.constraint_row_count - self._constraint_ranks
+
+    @property
+    def driver_ranks(self) -> np.ndarray | None:
+        """Return incremental rank added by prescribed-coordinate rows."""
+        if self._constraint_ranks is None:
+            return None
+        return self._ranks - self._constraint_ranks
 
     @property
     def rank_issues(self) -> np.ndarray | None:
-        """Classify regular, joint-rank-loss and driver-dependent samples."""
+        """Classify regular, permanent rank loss (legacy joint_rank_loss) and driver dependence."""
         return None if self._rank_issues is None else self._rank_issues.copy()
 
     @property
@@ -245,7 +317,7 @@ class SolveDiagnostics:
             max_corrector_attempts=max_corrector_attempts,
             strategy_counts=strategy_counts,
             minimum_joint_rank=(
-                None if self._joint_ranks is None else int(np.min(self._joint_ranks))
+                None if self._constraint_ranks is None else int(np.min(self._constraint_ranks))
             ),
             rank_issue_counts=rank_issue_counts,
         )
@@ -278,9 +350,11 @@ class SolveDiagnostics:
                 if self._residual_norms is None
                 else self._residual_norms[index]
             ),
-            joint_ranks=(
-                None if self._joint_ranks is None else self._joint_ranks[index]
+            constraint_ranks=(
+                None if self._constraint_ranks is None else self._constraint_ranks[index]
             ),
+            coordinate_count=self.coordinate_count,
+            constraint_row_count=self.constraint_row_count,
             rank_issues=(
                 None if self._rank_issues is None else self._rank_issues[index]
             ),
@@ -303,28 +377,34 @@ def _rank_issue_array(value: object) -> np.ndarray:
 
 
 def _rank_analysis(
-    scaled_jacobian: object, *, joint_row_count: int
+    scaled_jacobian: object, *, constraint_row_count: int
 ) -> tuple[float, float, int, int, str]:
-    """Classify the dimensionless geometric and driver-augmented Jacobians.
+    """Classify permanent and driver-augmented scaled Jacobians.
 
-    A joint-rank loss means geometric equations are locally dependent.
-    If those rows are independent but the full Jacobian loses column rank,
-    the prescribed drivers fail to constrain all remaining motions.
+    Both numerical ranks use the same absolute threshold derived from the
+    complete matrix. The legacy issue code joint_rank_loss remains stable.
     """
     matrix = np.asarray(scaled_jacobian, dtype=float)
     if matrix.ndim != 2:
         raise ValueError("scaled_jacobian must be 2-dimensional")
-    if not isinstance(joint_row_count, int) or not 0 <= joint_row_count <= matrix.shape[0]:
-        raise ValueError("joint_row_count must be between zero and the total row count")
-    condition, minimum, rank = _jacobian_metrics(matrix)
-    _, _, joint_rank = _jacobian_metrics(matrix[:joint_row_count])
-    if joint_rank < joint_row_count:
+    if not np.all(np.isfinite(matrix)):
+        raise ValueError("scaled_jacobian must contain only finite values")
+    if not isinstance(constraint_row_count, int) or not 0 <= constraint_row_count <= matrix.shape[0]:
+        raise ValueError("constraint_row_count must be between zero and the total row count")
+
+    singular_values = np.linalg.svd(matrix, compute_uv=False)
+    condition, minimum, rank = _metrics_from_singular_values(singular_values, matrix.shape)
+    sigma_max = float(singular_values[0]) if singular_values.size else 0.0
+    tolerance = max(matrix.shape) * np.finfo(float).eps * sigma_max
+    permanent_values = np.linalg.svd(matrix[:constraint_row_count], compute_uv=False)
+    constraint_rank = min(rank, int(np.count_nonzero(permanent_values > tolerance)))
+    if constraint_rank < constraint_row_count:
         issue = "joint_rank_loss"
     elif rank < matrix.shape[1]:
         issue = "dependent_drivers"
     else:
         issue = "regular"
-    return condition, minimum, rank, joint_rank, issue
+    return condition, minimum, rank, constraint_rank, issue
 
 
 def _condition_array(value: object) -> np.ndarray:
@@ -418,12 +498,18 @@ def _jacobian_metrics(matrix: object) -> tuple[float, float, int]:
         raise ValueError("matrix must contain only finite values")
 
     singular_values = np.linalg.svd(values, compute_uv=False)
+    return _metrics_from_singular_values(singular_values, values.shape)
+
+
+def _metrics_from_singular_values(
+    singular_values: np.ndarray, shape: tuple[int, int],
+) -> tuple[float, float, int]:
     if singular_values.size == 0:
         return float("inf"), 0.0, 0
 
     sigma_max = float(singular_values[0])
     sigma_min = float(singular_values[-1])
-    tolerance = max(values.shape) * np.finfo(float).eps * sigma_max
+    tolerance = max(shape) * np.finfo(float).eps * sigma_max
     rank = int(np.count_nonzero(singular_values > tolerance))
     condition = float("inf") if sigma_min == 0.0 else sigma_max / sigma_min
     return condition, sigma_min, rank

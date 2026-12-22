@@ -252,3 +252,30 @@ Milestone 1 (D05): generalized core with 0.7 functionality intact; milestone 2 (
 - Preserve existing features and public contracts unless migration explicitly documented; review failures, not merely total test count.
 
 Release gate: F01–F08 operational and documented; all three required new classes tested; no known regression in 0.7 analysis; CI, documentation and distribution builds satisfactory. Secondary items do not block release. Avoid implementation effort that does not support these requirements.
+
+
+### D11 integrated acceptance
+
+The integrated acceptance suite in `tests/test_generalized_acceptance.py` complements the prior per-constraint and 0.7 regression tests. The synthetic four-body mechanism combines all four additional constraint classes in a single connected dependency model: revolute crank, prescribed prismatic rack, rotating guide coupled to the rack, and follower on the guide at a prescribed distance from the crank pin and with fixed relative angle to the crank. Its mechanical joint graph is disconnected, but its complete constraint dependencies connect it to ground.
+
+With two independent drivers it has 12 generalized coordinates and 10 permanent equations. An independent reference chooses the positive-square-root line/circle intersection: if P is the crank pin, G the guide pivot, e the rotating unit guide axis, n its normal, and L the fixed distance, then
+
+```text
+d = P - G
+t = dot(d,e) + sqrt(L^2 - dot(d,n)^2)
+C = G + t e
+```
+
+Differentiating the scalar squared-distance equation gives the reference speed and acceleration, independently of the library's evaluator assembly. A further R/P coupling reduces this model to one driver for sensitivity acceptance, preserving the public one-driver sensitivity contract.
+
+| Acceptance item | Evidence |
+|---|---|
+| Mixed constraints / Multi-DOF | 31-sample analytical reference in m/mm; reversed driver order; position, velocity, acceleration and point queries; full permanent and driver ranks |
+| Scaling | Consistent dimensioned ratios and histories; scaled condition numbers, singular values, rank classifications and residual tolerance |
+| Single-driver sensitivity | Analytical tangent; sliced old solutions after new links and constraints are added |
+| Continuation | Deterministic test-imposed step restriction; real corrector on accepted substeps along the prescribed two-coordinate segment; no extra public samples |
+| Permanent vs driver rank deficiency | Feasible tangent line/circle case and independent permanent coupling with dependent prescribed coordinates; differential rejection |
+| Invalid requests | Missing/extra drivers, negative nominal mobility, incompatible driver targets, contradictory permanent couplings; no claim of infeasibility from a nonconvergence classification |
+| Visualization | Mixed plot and sliced animation after model extension, fixed viewport, in-place overlays, SVG and GIF rendering; visual inspection at three configurations |
+
+Fifteen new parameterized cases are included. A local directed harness (not the complete pytest runner) passed 394 cases including existing numerical and visual regressions. No production-module changes were needed during D11. Full tests/docs CI and local confirmation remain the integration gate for H3; after D11 is accepted, freeze features and proceed only with documentation/examples, stabilization and release work. S04 and S05 remain explicitly deferred.

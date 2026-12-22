@@ -149,6 +149,9 @@ def test_scaled_jacobian_diagnostics_are_invariant_to_linear_units(scale):
         atol=1e-11,
     )
     np.testing.assert_array_equal(diagnostics.ranks, reference.ranks)
+    np.testing.assert_array_equal(diagnostics.constraint_ranks, reference.constraint_ranks)
+    np.testing.assert_array_equal(diagnostics.instantaneous_mobilities, reference.instantaneous_mobilities)
+    np.testing.assert_array_equal(diagnostics.driver_ranks, reference.driver_ranks)
 
 
 def test_manual_solution_may_omit_diagnostics():
@@ -178,3 +181,4 @@ def test_exactly_singular_scaled_jacobian_reports_infinite_condition_and_rank_lo
     assert np.isinf(condition)
     assert minimum == pytest.approx(0.0)
     assert rank == 2
+

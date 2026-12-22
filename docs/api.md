@@ -71,7 +71,7 @@ The package remains intentionally flat. Mechanism-specific solver classes, backe
 ### Module responsibilities
 
 - `model.py` owns `Mechanism`, `Link`, `Ground`, and `Point`, including topology and local point geometry. Models do not store solved state or perform numerical solves.
-- `constraints.py` owns the public `Constraint` base and immutable `DistanceConstraint` and `PointOnLineConstraint`.
+- `constraints.py` owns the public `Constraint` base and immutable `DistanceConstraint`, `PointOnLineConstraint`, and `CoordinateCouplingConstraint`.
 - `joints.py` owns immutable `RevoluteJoint` and `PrismaticJoint` domain objects.
 - `driver.py` owns `KinematicDriver`, the prescribed kinematic coordinate and its optional differential data.
 - `topology.py` owns immutable-from-the-caller's-perspective structural topology snapshots through `MechanismTopology`.
@@ -98,6 +98,7 @@ from kimech import (
     Configuration,
     Constraint,
     DistanceConstraint,
+    CoordinateCouplingConstraint,
     PointOnLineConstraint,
     Ground,
     Joint,
@@ -168,6 +169,7 @@ class Mechanism:
     def prismatic(...) -> PrismaticJoint: ...
     def distance(point_a, point_b, *, distance: float, name=None) -> DistanceConstraint: ...
     def point_on_line(point, line_point, *, axis, name=None) -> PointOnLineConstraint: ...
+    def couple(joint_a, joint_b, *, ratio: float, offset: float = 0.0, name=None) -> CoordinateCouplingConstraint: ...
     def add_constraint(self, constraint: Constraint) -> Constraint: ...
     def topology(self) -> MechanismTopology: ...
     def mobility(self) -> int: ...
@@ -223,6 +225,21 @@ slot = mechanism.point_on_line(point, line_point, axis=(0, 1), name="slot")
 ```
 
 The equation is `dot(normal, r_point - r_line_point) = 0`, where the normal rotates with the guide body. The line is infinite: there are no bounds, contact forces, or relative orientation restrictions. Unlike a prismatic joint, this adds one equation, not two. It belongs to `mechanism.constraints`, not `mechanism.joints`, and is not a driver coordinate or a mechanical graph edge. Dedicated overlays are deferred to D09.
+
+### Coordinate coupling
+
+`CoordinateCouplingConstraint(joint_a, joint_b, ratio, offset=0.0, name=None)` imposes `h_b = ratio * h_a + offset` on the same natural joint coordinates used by drivers. Both joints must be distinct registered revolute or prismatic joint instances of the same mechanism. The ratio is a finite nonzero signed scalar in units B/A; the finite offset is in units B and defaults to zero (never inferred).
+
+```python
+from kimech import CoordinateCouplingConstraint
+
+transmission = mechanism.couple(joint_a, joint_b, ratio=-2.0, offset=0.3)
+# Equivalent construction (register once):
+# transmission = mechanism.add_constraint(
+#     CoordinateCouplingConstraint(joint_a, joint_b, -2.0, 0.3))
+```
+
+R/R, R/P, P/R and P/P are supported. The equation has the second coordinate's dimension. Angular coordinates are continuous, not wrapped modulo 2π. A coupling adds one permanent equation, not a joint, graph edge or driver coordinate. Either joint can be driven, provided the complete mechanism has independent drivers. No gear profile, contact, center distance, or mechanical transmission feasibility is checked.
 
 ### Structural topology
 

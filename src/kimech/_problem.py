@@ -21,8 +21,8 @@ from .model import Link, Mechanism
 class PreparedProblem:
     """Fixed body/equation order and scaling; states are supplied per call.
 
-    The current permanent snapshot contains R/P joints. Preparation does not
-    assert solvability or impose a square system; those are solver concerns.
+    Preparation does not assert solvability or impose a square system;
+    those are solver concerns.
     """
 
     links: tuple[Link, ...]

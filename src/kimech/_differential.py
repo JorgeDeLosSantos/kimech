@@ -6,8 +6,8 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from ._constraints import acceleration_rhs, jacobian, _finite_driver_sample
-from ._drivers import normalize_drivers
+from ._constraints import jacobian, _finite_driver_sample
+from ._problem import PreparedProblem
 from .driver import KinematicDriver
 from ._scaling import NumericalScaling
 from .diagnostics import _rank_analysis
@@ -20,33 +20,31 @@ _LINEAR_RESIDUAL_TOL = 1e-9
 
 
 def solve_velocity(
-    mechanism: Mechanism,
-    links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
-    driver: KinematicDriver | Sequence[KinematicDriver],
+    problem: PreparedProblem,
     q: np.ndarray,
     driver_value: float | Sequence[float] | np.ndarray,
     driver_velocity: float | Sequence[float] | np.ndarray,
-    scaling: NumericalScaling,
     *,
     sample_index: int | None = None,
 ) -> np.ndarray:
-    """Solve one generalized velocity state from differentiated constraints."""
-    velocity = _finite_driver_sample(
-        driver_velocity, len(normalize_drivers(driver)), name="driver_velocity"
+    """Solve one generalized velocity state from the prepared equations."""
+    return _solve_prepared_state(
+        problem, q, problem.velocity_rhs(driver_velocity),
+        stage="velocity", driver_value=driver_value, sample_index=sample_index,
     )
-    matrix = jacobian(mechanism, links, joints, driver, q, driver_value)
-    rhs = np.zeros(matrix.shape[0], dtype=float)
-    rhs[-len(velocity):] = velocity
-    return _solve_linear_state(
-        scaling.scale_jacobian(matrix),
-        scaling.scale_rhs(rhs),
-        scaling=scaling,
-        link_count=len(links),
-        joint_row_count=2 * len(joints),
-        stage="velocity",
-        driver_value=driver_value,
-        sample_index=sample_index,
+
+
+def solve_prepared_tangent(
+    problem: PreparedProblem,
+    q: np.ndarray,
+    driver_value: float,
+    *,
+    sample_index: int | None = None,
+) -> np.ndarray:
+    """Solve the configuration tangent dq/du for one prescribed coordinate."""
+    return _solve_prepared_state(
+        problem, q, problem.velocity_rhs(1.0),
+        stage="driver tangent", driver_value=driver_value, sample_index=sample_index,
     )
 
 
@@ -78,40 +76,39 @@ def solve_driver_tangent(
 
 
 def solve_acceleration(
-    mechanism: Mechanism,
-    links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
-    driver: KinematicDriver | Sequence[KinematicDriver],
+    problem: PreparedProblem,
     q: np.ndarray,
     q_dot: np.ndarray,
     driver_value: float | Sequence[float] | np.ndarray,
     driver_acceleration: float | Sequence[float] | np.ndarray,
-    scaling: NumericalScaling,
     *,
     sample_index: int | None = None,
 ) -> np.ndarray:
-    """Solve one generalized acceleration state from second-order constraints."""
-    prescribed = _finite_driver_sample(
-        driver_acceleration, len(normalize_drivers(driver)), name="driver_acceleration"
+    """Solve one acceleration state from the prepared second-order equations."""
+    return _solve_prepared_state(
+        problem, q, problem.acceleration_rhs(q, q_dot, driver_acceleration),
+        stage="acceleration", driver_value=driver_value, sample_index=sample_index,
     )
-    matrix = jacobian(mechanism, links, joints, driver, q, driver_value)
-    rhs = acceleration_rhs(
-        mechanism,
-        links,
-        joints,
-        driver,
-        q,
-        q_dot,
-        driver_value,
-        prescribed,
-    )
+
+
+def _solve_prepared_state(
+    problem: PreparedProblem,
+    q: np.ndarray,
+    rhs: np.ndarray,
+    *,
+    stage: str,
+    driver_value: float | Sequence[float] | np.ndarray,
+    sample_index: int | None,
+) -> np.ndarray:
+    _finite_driver_sample(driver_value, len(problem.drivers), name="driver_values")
+    scaling = problem.scaling
     return _solve_linear_state(
-        scaling.scale_jacobian(matrix),
+        scaling.scale_jacobian(problem.jacobian(q)),
         scaling.scale_rhs(rhs),
         scaling=scaling,
-        link_count=len(links),
-        joint_row_count=2 * len(joints),
-        stage="acceleration",
+        link_count=len(problem.links),
+        joint_row_count=problem.permanent_row_count,
+        stage=stage,
         driver_value=driver_value,
         sample_index=sample_index,
     )

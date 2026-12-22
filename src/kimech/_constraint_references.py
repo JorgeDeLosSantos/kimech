@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from .constraints import (
     Constraint, CoordinateCouplingConstraint, DistanceConstraint, PointOnLineConstraint,
+    RelativeAngleConstraint,
 )
 from .joints import Joint, PrismaticJoint, RevoluteJoint
 from .model import Ground, Link, Mechanism, Point
@@ -41,9 +42,12 @@ def constraint_references(constraint: Constraint) -> ConstraintReferences:
                     constraint.joint_b.point_a, constraint.joint_b.point_b),
             joints=(constraint.joint_a, constraint.joint_b),
         )
+    if type(constraint) is RelativeAngleConstraint:
+        return ConstraintReferences(bodies=constraint.bodies)
     raise TypeError(
         "unsupported constraint type; expected RevoluteJoint, PrismaticJoint, "
-        "DistanceConstraint, PointOnLineConstraint or CoordinateCouplingConstraint"
+        "DistanceConstraint, PointOnLineConstraint, CoordinateCouplingConstraint "
+        "or RelativeAngleConstraint"
     )
 
 

@@ -1,4 +1,4 @@
-# Visual conventions: links, ground and joints
+# Visual conventions: links, ground, joints and constraints
 
 Kimech renders **kinematic schematics**, not detailed part geometry.
 `plot(configuration)` draws one solved configuration and
@@ -6,7 +6,7 @@ Kimech renders **kinematic schematics**, not detailed part geometry.
 
 ## Ground and mobile links
 
-- **Mobile links** are drawn from their structural points (a line between
+- **Mobile links** are drawn from their structural joint points and geometric constraint anchors (a line between
   two points or a hub-and-spokes scaffold for three or more).
 - **Ground** is an inertial reference body, **not** a bar connecting all
   its attachment points. Its anchors are never joined by a ground scaffold.
@@ -23,6 +23,16 @@ The support triangles are deliberately subdued and adapt to nearby anchor
 spacing, so neighboring supports do not merge visually when the rest of the
 mechanism spans a much larger distance. This emphasizes the moving structure. They are geometrically fixed throughout animations; they
 do **not** represent added physical bodies or constraints.
+
+## General constraints
+
+- **Distance:** thin purple dashed segment between the two reference points, not a material bar or a pair of revolute markers.
+- **Point on line:** teal dash-dot guide and an open diamond at the constrained point. The guide follows its anchor body's pose and shows a representative section of the infinite line; endpoints are not physical stops.
+- **Coordinate coupling:** no invented gear or material connection is drawn.
+
+The overlays are enabled by default. They do not expand the viewport. Set `show_constraint_overlays=False` to hide them in both `plot()` and `animate()` without hiding normal joint graphics or changing the underlying body scaffolds.
+
+The result's snapshotted links and constraints determine the displayed mechanism; later registrations do not alter previous results or slices. The points on existing bodies are not a deep-frozen geometry snapshot.
 
 ## Plot and animate
 
@@ -48,4 +58,4 @@ fig, ax = plot_topology(mechanism)
 
 This drawing shows the body–joint connectivity as a **graph**, not physical
 placement. Its ground node is therefore a real graph vertex and should not
-be confused with the small fixed-pivot supports in `plot()`.
+be confused with the small fixed-pivot supports in `plot()`. General constraints are not joint graph edges.

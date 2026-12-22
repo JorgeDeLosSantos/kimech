@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, TypeVar, cast
 import numpy as np
 
 from ._geometry import as_vector2
-from .constraints import Constraint, DistanceConstraint
+from .constraints import Constraint, DistanceConstraint, PointOnLineConstraint
 
 _ConstraintT = TypeVar("_ConstraintT", bound=Constraint)
 
@@ -207,6 +207,17 @@ class Mechanism:
     ) -> DistanceConstraint:
         """Register an ideal fixed-distance equality between two body points."""
         return self.add_constraint(DistanceConstraint(point_a, point_b, distance, name))
+
+    def point_on_line(
+        self,
+        point: Point,
+        line_point: Point,
+        *,
+        axis: Sequence[float],
+        name: str | None = None,
+    ) -> PointOnLineConstraint:
+        """Register an ideal point-on-infinite-line equality."""
+        return self.add_constraint(PointOnLineConstraint(point, line_point, axis, name))
 
     def topology(self) -> MechanismTopology:
         """Return a structural topology snapshot of the mechanism."""

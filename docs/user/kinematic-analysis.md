@@ -61,7 +61,7 @@ does **not** cause numerical integration or differentiation.
 | Kinematic concept | Mathematical object | Kimech API |
 |---|---|---|
 | Generalized body coordinates | `q = (x₁, y₁, θ₁, …)` | `solution.coordinates` |
-| Geometric constraints | `Phi_c(q) = 0` | `mechanism.revolute(...)`, `mechanism.prismatic(...)`, `mechanism.distance(...)` |
+| Geometric constraints | `Phi_c(q) = 0` | `mechanism.revolute(...)`, `mechanism.prismatic(...)`, `mechanism.distance(...)`, `mechanism.point_on_line(...)` |
 | Independent prescribed inputs | `h(q) - u = 0` | `KinematicDriver(joint, position=...)` |
 | Position solve | `[Phi_c; h - u] = 0` | `solve(mechanism, drivers=..., initial_guess=...)` |
 | Velocity equations | `J(q) q_dot = [0; u_dot]` | `KinematicDriver(..., velocity=...)` and `solution.coordinate_velocities` |

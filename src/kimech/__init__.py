@@ -1,6 +1,6 @@
 """Kimech: planar mechanism kinematics for Python."""
 
-from .constraints import Constraint, DistanceConstraint
+from .constraints import Constraint, DistanceConstraint, PointOnLineConstraint
 from .diagnostics import SolveDiagnosticSummary, SolveDiagnostics
 from .driver import KinematicDriver
 from .errors import (
@@ -21,6 +21,7 @@ __all__ = [
     "Configuration",
     "Constraint",
     "DistanceConstraint",
+    "PointOnLineConstraint",
     "Ground",
     "DriverSensitivity",
     "InvalidModelError",

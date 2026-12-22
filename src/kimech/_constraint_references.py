@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .constraints import Constraint, DistanceConstraint
+from .constraints import Constraint, DistanceConstraint, PointOnLineConstraint
 from .joints import Joint, PrismaticJoint, RevoluteJoint
 from .model import Ground, Link, Mechanism, Point
 
@@ -27,7 +27,15 @@ def constraint_references(constraint: Constraint) -> ConstraintReferences:
             bodies=constraint.bodies,
             points=(constraint.point_a, constraint.point_b),
         )
-    raise TypeError("unsupported constraint type; expected RevoluteJoint, PrismaticJoint or DistanceConstraint")
+    if type(constraint) is PointOnLineConstraint:
+        return ConstraintReferences(
+            bodies=constraint.bodies,
+            points=(constraint.point, constraint.line_point),
+        )
+    raise TypeError(
+        "unsupported constraint type; expected RevoluteJoint, PrismaticJoint, "
+        "DistanceConstraint or PointOnLineConstraint"
+    )
 
 
 def validate_references(

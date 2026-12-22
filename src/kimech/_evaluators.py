@@ -9,7 +9,7 @@ from typing import Protocol
 import numpy as np
 
 from ._geometry import perpendicular
-from .constraints import Constraint, DistanceConstraint
+from .constraints import Constraint, DistanceConstraint, PointOnLineConstraint
 from ._geometry_context import GeometryEvaluation, GeometryPrimitive
 from .joints import PrismaticJoint, RevoluteJoint
 from .model import Ground, Link, Point
@@ -191,6 +191,8 @@ def constraint_evaluator(joint: Constraint) -> Evaluator:
     """Select the analytical evaluator of a currently supported permanent relation."""
     if isinstance(joint, DistanceConstraint):
         return _DistanceEvaluator(joint)
+    if isinstance(joint, PointOnLineConstraint):
+        return _PointProjection(joint.line_point, joint.point, tuple(perpendicular(joint.axis)))
     if isinstance(joint, RevoluteJoint):
         return _RevoluteEvaluator(joint)
     if isinstance(joint, PrismaticJoint):

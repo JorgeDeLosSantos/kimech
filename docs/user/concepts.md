@@ -3,7 +3,7 @@
 ## Mechanism
 
 A {py:class}`~kimech.Mechanism` owns the ground body, mobile links, points, and
-permanent constraints. Kimech supports planar revolute and prismatic joints and an ideal fixed-distance constraint.
+permanent constraints. Kimech supports planar revolute and prismatic joints as well as ideal fixed-distance and point-on-line constraints.
 
 The model is declarative: geometry and connectivity are defined first, then the
 solver operates on the completed mechanism.
@@ -38,6 +38,39 @@ rocker_angles = result.joint_coordinates(output_joint)
 ```
 
 The two models describe the same motion of the crank and rocker on the same assembly branch, but the reduced model has no coupler body or coupler pose. The distance itself is not a driver. Distance-specific drawing overlays will be added separately; this example focuses on the numerical analysis.
+
+## Point-on-line constraint
+
+A {py:class}`~kimech.PointOnLineConstraint` keeps a point on an infinite line anchored in another body. Its axis is defined in the guide body's local frame, so the guide can move and rotate. Unlike a prismatic joint, it does not constrain relative orientation. It has no finite slot limits or contact behavior.
+
+For a Scotch yoke, a crank pin lies on the vertical slot carried by a horizontally translating yoke:
+
+```python
+import numpy as np
+from kimech import Mechanism, KinematicDriver, solve
+
+m = Mechanism("Scotch yoke")
+crank, yoke = m.add_link("crank"), m.add_link("yoke")
+o = m.ground.add_point("O", (0, 0))
+pin = crank.add_point("P", (1.2, 0))
+anchor = yoke.add_point("Y", (0, 0))
+input_joint = m.revolute(o, crank.add_point("O", (0, 0)))
+slider = m.prismatic(o, anchor, axis_a=(1, 0), axis_b=(1, 0))
+slot = m.point_on_line(pin, anchor, axis=(0, 1), name="slot")
+
+theta = np.linspace(0.3, 1.7, 15)
+result = solve(
+    m,
+    drivers=KinematicDriver(input_joint, position=theta,
+                            velocity=0.8, acceleration=0.0),
+    initial_guess={crank: (0, 0, theta[0]),
+                   yoke: (1.2 * np.cos(theta[0]), 0, 0)},
+)
+np.testing.assert_allclose(result.joint_coordinates(slider),
+                           1.2 * np.cos(theta), atol=1e-8)
+```
+
+The mechanism has six mobile coordinates and five permanent equations. The slot is a geometric relation, not a mechanical joint or driver. Dedicated guide overlays are not yet available.
 
 ## Kinematic Driver
 

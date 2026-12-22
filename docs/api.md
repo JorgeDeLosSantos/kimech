@@ -1,6 +1,6 @@
 # Kimech — Package structure and public API
 
-> Status: public API on the development branch for `0.8.0` (unreleased).
+> Status: public API for `0.8.0`.
 >
 > Kimech `0.7.0` intentionally breaks the older `0.6.x` `driver=` API. See [`CHANGELOG.md`](../CHANGELOG.md) for migration guidance. [`study-0.6.0-kinematic-driver.md`](study-0.6.0-kinematic-driver.md) is historical.
 

@@ -21,6 +21,9 @@ Core model
 .. autoclass:: kimech.Constraint
    :members:
 
+.. autoclass:: kimech.DistanceConstraint
+   :members:
+
 .. autoclass:: kimech.Joint
    :members:
 

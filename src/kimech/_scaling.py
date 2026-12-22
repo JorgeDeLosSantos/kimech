@@ -12,7 +12,7 @@ from ._evaluators import EquationDimension, constraint_evaluator, coordinate_eva
 from .driver import KinematicDriver
 from ._drivers import normalize_drivers
 from .joints import PrismaticJoint
-from .constraints import Constraint
+from .constraints import Constraint, DistanceConstraint
 from ._constraint_references import constraint_references
 from .model import Link, Mechanism, Point
 
@@ -101,7 +101,9 @@ def infer_characteristic_length(
 ) -> float:
     """Infer a positive linear scale from solve-relevant mechanism geometry."""
     grouped = _structural_points_by_body(joints)
-    candidates: list[float] = []
+    candidates: list[float] = [
+        item.distance for item in joints if isinstance(item, DistanceConstraint)
+    ]
 
     # Same-body structural spans are invariant to local/global frame origins.
     for points in grouped.values():

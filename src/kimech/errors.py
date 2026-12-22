@@ -28,6 +28,18 @@ class SolveFailureContext:
     attempted_strategies: tuple[str, ...] = ()
     corrector_attempts: int | None = None
 
+    @property
+    def constraint_rank(self) -> int | None:
+        """Permanent-constraint rank; joint_rank is the legacy field."""
+        return self.joint_rank
+
+    @property
+    def driver_rank(self) -> int | None:
+        """Incremental driver rank, when both numerical ranks are available."""
+        if self.rank is None or self.constraint_rank is None:
+            return None
+        return self.rank - self.constraint_rank
+
     def __post_init__(self) -> None:
         if not isinstance(self.stage, str) or not self.stage.strip():
             raise ValueError("stage must be a non-empty string")
@@ -77,6 +89,8 @@ class SolveFailureContext:
         if self.rank is not None:
             if not isinstance(self.rank, int) or self.rank < 0:
                 raise ValueError("rank must be a non-negative integer or None")
+        if self.rank is not None and self.joint_rank is not None and self.joint_rank > self.rank:
+            raise ValueError("constraint rank cannot exceed full rank")
 
         if not isinstance(self.attempted_strategies, tuple) or not all(
             isinstance(item, str) and item

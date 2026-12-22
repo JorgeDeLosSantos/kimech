@@ -13,6 +13,12 @@ solver operates on the completed mechanism.
 Their difference is the nominal mobility returned by `mechanism.mobility()`.
 This count alone does not determine rank or prove solvability.
 
+## Permanent constraints and mechanical joints
+
+`Constraint` is the common semantic base; `Joint` is the subset representing ideal mechanical joints. The immutable objects are registered in a mechanism by identity. Factories such as `m.revolute(...)` and `m.distance(...)` construct and register them in one call. Alternatively, construct a supported object and use `m.add_constraint(obj)` once. Its referenced bodies, points and joints must already be registered in the same mechanism.
+
+`m.constraints` contains every permanent relation in registration order, while `m.joints` remains the filtered R/P view. Drivers are not permanent constraints; they prescribe a natural coordinate of a registered R/P joint during a solve. General constraints may connect components that appear disconnected in the mechanical joint topology. That graph alone cannot determine mobility, rank or feasibility.
+
 ## Distance constraint
 
 A {py:class}`~kimech.DistanceConstraint` maintains a prescribed positive distance between two points without introducing a rigid link. For example, a four-bar can be reduced to two mobile links connected to ground by revolute joints, with the coupler represented by one scalar distance equation:

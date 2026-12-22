@@ -280,7 +280,7 @@ For sweeps, user sample order is preserved; continuation proceeds along the stra
 
 Kimech internally solves the position problem in dimensionless scaled coordinates and validates accepted configurations with a dimensionless residual tolerance. Public positions and derived quantities remain in the user's original units.
 
-The current model supports fully prescribed planar R/P systems with a square constraint system: `2 * len(joints) + len(drivers) == 3 * len(links)`. Numerical rank checks additionally distinguish singular joint geometry from dependent drivers.
+The solver requires a square constraint system: the sum of permanent scalar equation counts plus the number of drivers equals `3 * len(links)`. For R/P-only models this reduces to `2 * len(joints) + len(drivers) == 3 * len(links)`. Numerical rank checks distinguish permanent rank loss from dependent drivers.
 
 ### Differential formulation
 
@@ -491,10 +491,26 @@ Fancy indexing and mutation operations such as item assignment, `append`, or `ex
 ### D17 — Jacobian rank diagnostics
 
 `SolveDiagnostics.ranks` describes the complete dimensionless driven Jacobian.
-`SolveDiagnostics.joint_ranks` records the rank of its geometric rows, and
+`SolveDiagnostics.constraint_ranks` records the rank of all permanent rows, and
 `SolveDiagnostics.rank_issues` classifies each accepted sample as
-`regular`, `joint_rank_loss`, or `dependent_drivers`.
-The summary also reports `minimum_joint_rank` and counts by issue type.
+`regular`, `joint_rank_loss` (permanent rank loss), or `dependent_drivers`.
+The summary reports `minimum_constraint_rank` and counts by issue type.
+
+For solve-generated diagnostics, `coordinate_count` and `constraint_row_count`
+refer to the solved snapshot. `nominal_mobility` is their difference;
+`instantaneous_mobilities` is coordinate count minus permanent rank (a local
+linearized nullity, not a guarantee of finite motion).
+`constraint_rank_deficiencies` is permanent row count minus permanent rank;
+`driver_ranks` is full rank minus permanent rank. Both ranks use a shared
+absolute tolerance derived from the scaled full Jacobian.
+
+Compatibility: `joint_ranks`, `minimum_joint_rank` and the `joint_rank` field
+of `SolveFailureContext` remain available; they refer to all permanent rows.
+Prefer `constraint_ranks`, `minimum_constraint_rank` and `constraint_rank`
+(the latter a read-only alias on failure context) in new code. The string
+`joint_rank_loss` is unchanged for compatibility. A manually constructed
+`SolveDiagnostics` without snapshot counts returns `None` for metrics that
+require those counts.
 
 A position may be valid at a singularity, but Kimech does not invent
 nonunique velocities or accelerations. A nonlinear corrector failure is

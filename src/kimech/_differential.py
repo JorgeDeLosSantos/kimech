@@ -76,7 +76,7 @@ def _solve_prepared_state(
         scaling.scale_rhs(rhs),
         scaling=scaling,
         link_count=len(problem.links),
-        joint_row_count=problem.permanent_row_count,
+        constraint_row_count=problem.permanent_row_count,
         stage=stage,
         driver_value=driver_value,
         sample_index=sample_index,
@@ -89,7 +89,7 @@ def _solve_linear_state(
     *,
     scaling: NumericalScaling,
     link_count: int,
-    joint_row_count: int,
+    constraint_row_count: int,
     stage: str,
     driver_value: float | Sequence[float] | np.ndarray,
     sample_index: int | None,
@@ -99,8 +99,8 @@ def _solve_linear_state(
     A numerically singular Jacobian cannot provide unique differential states;
     a nonconverged position iterate is handled separately by the corrector.
     """
-    condition, minimum, rank, joint_rank, issue = _rank_analysis(
-        matrix_hat, joint_row_count=joint_row_count
+    condition, minimum, rank, constraint_rank, issue = _rank_analysis(
+        matrix_hat, constraint_row_count=constraint_row_count
     )
 
     def context(kind: str, *, residual: float | None = None) -> SolveFailureContext:
@@ -110,7 +110,7 @@ def _solve_linear_state(
             driver_positions=_driver_positions_tuple(driver_value),
             failure_kind=kind,
             rank_issue=issue,
-            joint_rank=joint_rank,
+            joint_rank=constraint_rank,
             condition_number=condition,
             min_singular_value=minimum,
             rank=rank,
@@ -119,7 +119,7 @@ def _solve_linear_state(
 
     if issue != "regular":
         description = (
-            "joint constraint Jacobian loses row rank"
+            "permanent constraint Jacobian loses row rank"
             if issue == "joint_rank_loss"
             else "prescribed drivers do not determine all local motions"
         )

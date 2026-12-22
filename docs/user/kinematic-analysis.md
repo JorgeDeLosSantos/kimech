@@ -68,7 +68,7 @@ does **not** cause numerical integration or differentiation.
 | Acceleration equations | `J(q) q_ddot = [-gamma_c; u_ddot - gamma_d]` | `KinematicDriver(..., acceleration=...)` and `solution.coordinate_accelerations` |
 | Point motion | `r_P, v_P, a_P` | `point_positions(P)`, `point_velocities(P)`, `point_accelerations(P)` |
 | Joint motion | `u_j, u_dot_j, u_ddot_j` | `joint_coordinates(j)`, `joint_velocities(j)`, `joint_accelerations(j)` |
-| Local independence | `rank(J_c)`, `rank(J)` | `solution.diagnostics.joint_ranks`, `.ranks`, `.rank_issues` |
+| Local independence | `rank(J_c)`, `rank(J)` | `solution.diagnostics.constraint_ranks`, `.ranks`, `.rank_issues` |
 
 Kimech uses a scaled (dimensionless) Jacobian to solve and diagnose the
 constraints. Numerical rank classification is local to the evaluated
@@ -128,8 +128,8 @@ acceleration requires velocity). Mixed R/P drivers are supported.
 ## Singularities and interpretation
 
 - `regular`: the selected input set locally determines the state.
-- `joint_rank_loss`: the geometric joint equations are locally dependent.
-- `dependent_drivers`: the joint constraints are independent, but the
+- `joint_rank_loss`: the permanent constraint equations are locally dependent (legacy code retained).
+- `dependent_drivers`: the permanent constraints are independent, but the
   selected driver set does not determine every remaining motion.
 
 A feasible position is still useful when the Jacobian is singular; Kimech

@@ -308,7 +308,7 @@ def test_sweep_acceleration_failure_reports_stage_and_sample_index(monkeypatch):
 
     with pytest.raises(
         KinematicSolveError,
-        match=r"failed to solve acceleration at sample index 1 .*joint constraint Jacobian loses row rank",
+        match=r"failed to solve acceleration at sample index 1 .*permanent constraint Jacobian loses row rank",
     ):
         solve(
             mechanism,
@@ -320,3 +320,4 @@ def test_sweep_acceleration_failure_reports_stage_and_sample_index(monkeypatch):
             ),
             initial_guess=guess,
         )
+

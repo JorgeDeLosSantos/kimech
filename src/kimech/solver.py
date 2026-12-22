@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
 import numpy as np
 from scipy import optimize
 
 from ._differential import solve_acceleration, solve_prepared_tangent, solve_velocity
 from ._problem import PreparedProblem, prepare_problem
-from .diagnostics import SolveDiagnostics, _jacobian_metrics, _rank_analysis
+from .diagnostics import SolveDiagnostics, _rank_analysis
 from .driver import KinematicDriver
 from ._drivers import normalize_drivers
 from .errors import InvalidModelError, KinematicSolveError, SolveFailureContext
@@ -52,13 +53,19 @@ def solve(
     coordinate_count = problem.coordinate_count
     equation_count = problem.equation_count
     if coordinate_count != equation_count:
+        nominal_mobility = coordinate_count - problem.permanent_row_count
+        if nominal_mobility < 0:
+            raise InvalidModelError(
+                f"negative nominal mobility {nominal_mobility}; redundant or "
+                "overconstrained systems are not supported by solve()"
+            )
         if len(selected) == 1:
             raise InvalidModelError(
                 "solve() with one kinematic driver requires structural mobility 1 "
                 f"({coordinate_count} coordinates versus {equation_count} equations)"
             )
         raise InvalidModelError(
-            f"solve() requires {coordinate_count - problem.permanent_row_count} independent drivers "
+            f"solve() requires {nominal_mobility} independent drivers "
             f"({coordinate_count} coordinates versus {equation_count} equations)"
         )
 
@@ -439,7 +446,7 @@ def _build_solve_diagnostics(
     min_singular_values = np.empty(count, dtype=float)
     ranks = np.empty(count, dtype=int)
     residual_norms = np.empty(count, dtype=float)
-    joint_ranks = np.empty(count, dtype=int)
+    constraint_ranks = np.empty(count, dtype=int)
     rank_issues = np.empty(count, dtype="<U20")
 
     for index, (driver_value, q) in enumerate(zip(driver_positions, coordinates)):
@@ -449,13 +456,13 @@ def _build_solve_diagnostics(
             np.linalg.norm(scaling.scale_residual(phi), ord=np.inf)
         )
         matrix_hat = scaling.scale_jacobian(matrix)
-        condition, minimum, rank, joint_rank, issue = _rank_analysis(
-            matrix_hat, joint_row_count=problem.permanent_row_count
+        condition, minimum, rank, constraint_rank, issue = _rank_analysis(
+            matrix_hat, constraint_row_count=problem.permanent_row_count
         )
         condition_numbers[index] = condition
         min_singular_values[index] = minimum
         ranks[index] = rank
-        joint_ranks[index] = joint_rank
+        constraint_ranks[index] = constraint_rank
         rank_issues[index] = issue
 
     return SolveDiagnostics(
@@ -466,7 +473,9 @@ def _build_solve_diagnostics(
         strategies=strategies,
         corrector_attempts=corrector_attempts,
         residual_norms=residual_norms,
-        joint_ranks=joint_ranks,
+        constraint_ranks=constraint_ranks,
+        coordinate_count=problem.coordinate_count,
+        constraint_row_count=problem.permanent_row_count,
         rank_issues=rank_issues,
     )
 
@@ -554,17 +563,8 @@ def _with_recovery_context(
         return KinematicSolveError(str(error))
     return KinematicSolveError(
         str(error),
-        context=SolveFailureContext(
-            stage=context.stage,
-            sample_index=context.sample_index,
-            driver_positions=context.driver_positions,
-            failure_kind=context.failure_kind,
-            joint_rank=context.joint_rank,
-            rank_issue=context.rank_issue,
-            residual_norm=context.residual_norm,
-            condition_number=context.condition_number,
-            min_singular_value=context.min_singular_value,
-            rank=context.rank,
+        context=replace(
+            context,
             attempted_strategies=attempted_strategies,
             corrector_attempts=corrector_attempts,
         ),
@@ -630,10 +630,13 @@ def _solve_configuration(
     condition_number = None
     min_singular_value = None
     rank = None
+    constraint_rank = None
     if candidate_valid:
         try:
             matrix_hat = jac(candidate_hat)
-            condition_number, min_singular_value, rank = _jacobian_metrics(matrix_hat)
+            condition_number, min_singular_value, rank, constraint_rank, _ = _rank_analysis(
+                matrix_hat, constraint_row_count=problem.permanent_row_count
+            )
         except (TypeError, ValueError, np.linalg.LinAlgError):
             pass
 
@@ -651,6 +654,7 @@ def _solve_configuration(
             condition_number=condition_number,
             min_singular_value=min_singular_value,
             rank=rank,
+            joint_rank=constraint_rank,
         ),
     )
 

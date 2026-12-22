@@ -9,7 +9,9 @@ from typing import Protocol
 import numpy as np
 
 from ._geometry import perpendicular
-from .constraints import Constraint, DistanceConstraint, PointOnLineConstraint
+from .constraints import (
+    Constraint, CoordinateCouplingConstraint, DistanceConstraint, PointOnLineConstraint,
+)
 from ._geometry_context import GeometryEvaluation, GeometryPrimitive
 from .joints import PrismaticJoint, RevoluteJoint
 from .model import Ground, Link, Point
@@ -187,8 +189,35 @@ class _DistanceEvaluator:
         ])
 
 
+@dataclass(frozen=True, slots=True)
+class _CoordinateCouplingEvaluator:
+    coordinate_a: Evaluator
+    coordinate_b: Evaluator
+    ratio: float
+    offset: float
+
+    @property
+    def dimensions(self) -> tuple[EquationDimension, ...]:
+        return self.coordinate_b.dimensions
+
+    def value(self, context: GeometryEvaluation) -> np.ndarray:
+        return self.coordinate_b.value(context) - self.ratio * self.coordinate_a.value(context) - self.offset
+
+    def jacobian(self, context: GeometryEvaluation) -> np.ndarray:
+        return self.coordinate_b.jacobian(context) - self.ratio * self.coordinate_a.jacobian(context)
+
+    def acceleration_bias(self, context: GeometryEvaluation) -> np.ndarray:
+        return (self.coordinate_b.acceleration_bias(context)
+                - self.ratio * self.coordinate_a.acceleration_bias(context))
+
+
 def constraint_evaluator(joint: Constraint) -> Evaluator:
     """Select the analytical evaluator of a currently supported permanent relation."""
+    if isinstance(joint, CoordinateCouplingConstraint):
+        return _CoordinateCouplingEvaluator(
+            coordinate_evaluator(joint.joint_a), coordinate_evaluator(joint.joint_b),
+            joint.ratio, joint.offset,
+        )
     if isinstance(joint, DistanceConstraint):
         return _DistanceEvaluator(joint)
     if isinstance(joint, PointOnLineConstraint):

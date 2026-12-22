@@ -10,9 +10,11 @@ from matplotlib import pyplot as plt, rcParams
 from matplotlib.patches import Polygon
 
 from .._geometry import perpendicular, rotation_matrix
+from .._constraint_references import constraint_references
 from ..joints import PrismaticJoint, RevoluteJoint
 from ..model import Ground, Link, Point
 from ..solution import Configuration
+from ._overlays import _draw_constraint_overlays
 
 _Body = Link | Ground
 
@@ -24,8 +26,8 @@ class _BodyRenderSpec:
     connector_points: tuple[Point, ...]
 
 
-def plot(config: Configuration, *, ax=None):
-    """Plot one solved configuration and return its Matplotlib figure and axes."""
+def plot(config: Configuration, *, ax=None, show_constraint_overlays: bool = True):
+    """Plot one solved configuration; optionally hide geometric constraint overlays."""
     if not isinstance(config, Configuration):
         raise TypeError("config must be a Configuration")
 
@@ -43,18 +45,18 @@ def plot(config: Configuration, *, ax=None):
     # Its fixed revolute anchors receive individual supports below.
 
     color_cycle = _link_color_cycle()
-    for link in mechanism.links:
+    for link in config._links:
         color = next(color_cycle)
         body_colors[link] = color
         spec = specs[link]
         _draw_body(config, link, spec.scaffold_points, color, ax)
         _draw_auxiliary_connectors(config, link, spec, color, ax)
 
-    for joint in mechanism.joints:
+    for joint in _snapshot_joints(config):
         if isinstance(joint, PrismaticJoint):
             _draw_prismatic_joint(config, joint, scale, ax)
 
-    for body in (mechanism.ground, *mechanism.links):
+    for body in (mechanism.ground, *config._links):
         _draw_auxiliary_points(
             config,
             body,
@@ -63,10 +65,13 @@ def plot(config: Configuration, *, ax=None):
             ax,
         )
 
-    for joint in mechanism.joints:
+    for joint in _snapshot_joints(config):
         if isinstance(joint, RevoluteJoint):
             _draw_ground_revolute_support(config, joint, scale, ax)
             _draw_revolute_joint(config, joint, ax)
+
+    if show_constraint_overlays:
+        _draw_constraint_overlays(config, scale, ax)
 
     ax.set_aspect("equal", adjustable="datalim")
     ax.margins(0.1)
@@ -80,14 +85,26 @@ def _link_color_cycle():
     return cycle(colors)
 
 
+def _snapshot_joints(result):
+    """Mechanical joints in a configuration or solution's solved snapshot."""
+    return tuple(
+        item for item in result._constraints
+        if isinstance(item, (RevoluteJoint, PrismaticJoint))
+    )
+
+
 def _body_render_specs(config: Configuration) -> dict[_Body, _BodyRenderSpec]:
     mechanism = config.mechanism
-    bodies = (mechanism.ground, *mechanism.links)
+    bodies = (mechanism.ground, *config._links)
     structural: dict[_Body, list[Point]] = {body: [] for body in bodies}
     identities: dict[_Body, set[int]] = {body: set() for body in bodies}
 
-    for joint in mechanism.joints:
-        for point in (joint.point_a, joint.point_b):
+    joint_point_ids = {
+        id(point) for joint in _snapshot_joints(config)
+        for point in (joint.point_a, joint.point_b)
+    }
+    for constraint in config._constraints:
+        for point in constraint_references(constraint).points:
             point_id = id(point)
             if point_id not in identities[point.body]:
                 structural[point.body].append(point)
@@ -97,7 +114,7 @@ def _body_render_specs(config: Configuration) -> dict[_Body, _BodyRenderSpec]:
     for body in bodies:
         structural_points = tuple(structural[body])
         auxiliary_points = tuple(
-            point for point in body.points if id(point) not in identities[body]
+            point for point in body.points if id(point) not in joint_point_ids
         )
 
         if isinstance(body, Ground):
@@ -105,7 +122,9 @@ def _body_render_specs(config: Configuration) -> dict[_Body, _BodyRenderSpec]:
             connector_points: tuple[Point, ...] = ()
         elif len(structural_points) >= 2:
             scaffold_points = structural_points
-            connector_points = auxiliary_points
+            connector_points = tuple(
+                point for point in auxiliary_points if id(point) not in identities[body]
+            )
         else:
             scaffold_points = tuple(body.points)
             connector_points = ()
@@ -156,7 +175,7 @@ def _point_positions(config: Configuration) -> np.ndarray:
     mechanism = config.mechanism
     positions = [
         config.point_position(point)
-        for body in (mechanism.ground, *mechanism.links)
+        for body in (mechanism.ground, *config._links)
         for point in body.points
     ]
     return np.asarray(positions, dtype=float).reshape((-1, 2))
@@ -360,7 +379,7 @@ def _ground_revolute_support_vertices(
     # makes the global mechanism scale much larger than their spacing.
     nearby = [
         float(np.linalg.norm(_revolute_center(config, other) - center))
-        for other in config.mechanism.joints
+        for other in _snapshot_joints(config)
         if isinstance(other, RevoluteJoint)
         and other is not joint
         and (

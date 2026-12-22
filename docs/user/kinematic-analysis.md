@@ -2,7 +2,7 @@
 
 This guide connects the equations for a planar constrained mechanism with
 Kimech's public API. It applies to a single independent input and to fully
-prescribed Multi-DOF mechanisms in the **unreleased 0.7.0 branch**.
+prescribed Multi-DOF mechanisms in the **unreleased 0.8.0 branch**.
 
 ## Concept map
 
@@ -11,7 +11,7 @@ The diagram renders as Mermaid in both GitHub and the Sphinx documentation site:
 ```mermaid
 flowchart TD
   A["Planar rigid bodies"] --> B["Generalized coordinates q"]
-  C["Revolute / prismatic joints"] --> D["Geometric constraints Phi(q) = 0"]
+  C["Permanent constraints"] --> D["Geometric constraints Phi(q) = 0"]
   E["Independent prescribed coordinates u"] --> F["Driver equations h(q) - u = 0"]
   B --> G["Position solve"]
   D --> G
@@ -35,7 +35,7 @@ the mechanism's geometry.
 
 ```mermaid
 flowchart TD
-  A["Build Mechanism, links and joints"] --> B["Choose independent R/P driver joints"]
+  A["Build Mechanism, links and constraints"] --> B["Choose independent R/P driver joints"]
   B --> C["Provide aligned position histories"]
   C --> D["Provide initial_guess"]
   D --> E["solve(mechanism, drivers=..., ...)"]
@@ -61,7 +61,7 @@ does **not** cause numerical integration or differentiation.
 | Kinematic concept | Mathematical object | Kimech API |
 |---|---|---|
 | Generalized body coordinates | `q = (x₁, y₁, θ₁, …)` | `solution.coordinates` |
-| Geometric constraints | `Phi_c(q) = 0` | `mechanism.revolute(...)`, `mechanism.prismatic(...)` |
+| Geometric constraints | `Phi_c(q) = 0` | `mechanism.revolute(...)`, `mechanism.prismatic(...)`, `mechanism.distance(...)` |
 | Independent prescribed inputs | `h(q) - u = 0` | `KinematicDriver(joint, position=...)` |
 | Position solve | `[Phi_c; h - u] = 0` | `solve(mechanism, drivers=..., initial_guess=...)` |
 | Velocity equations | `J(q) q_dot = [0; u_dot]` | `KinematicDriver(..., velocity=...)` and `solution.coordinate_velocities` |

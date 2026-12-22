@@ -210,7 +210,7 @@ span = mechanism.distance(point_a, point_b, distance=150.0, name="AB")
 # span = mechanism.add_constraint(DistanceConstraint(point_a, point_b, 150.0))
 ```
 
-Each distance contributes one equation, `dot(r_B - r_A, r_B - r_A) - distance**2 = 0`, and no mobile link or driver coordinate. Use a revolute joint for point coincidence rather than prescribing zero distance. It is included in `mechanism.constraints`, structural mobility, dependency validation and solve snapshots, but not `mechanism.joints` or the mechanical joint graph. Dedicated visualization overlays are deferred to D09.
+Each distance contributes one equation, `dot(r_B - r_A, r_B - r_A) - distance**2 = 0`, and no mobile link or driver coordinate. Use a revolute joint for point coincidence rather than prescribing zero distance. It is included in `mechanism.constraints`, structural mobility, dependency validation and solve snapshots, but not `mechanism.joints` or the mechanical joint graph. Rendered by default as a thin dashed distance overlay.
 
 ### Point-on-line constraints
 
@@ -224,7 +224,7 @@ slot = mechanism.point_on_line(point, line_point, axis=(0, 1), name="slot")
 # slot = mechanism.add_constraint(PointOnLineConstraint(point, line_point, (0, 1)))
 ```
 
-The equation is `dot(normal, r_point - r_line_point) = 0`, where the normal rotates with the guide body. The line is infinite: there are no bounds, contact forces, or relative orientation restrictions. Unlike a prismatic joint, this adds one equation, not two. It belongs to `mechanism.constraints`, not `mechanism.joints`, and is not a driver coordinate or a mechanical graph edge. Dedicated overlays are deferred to D09.
+The equation is `dot(normal, r_point - r_line_point) = 0`, where the normal rotates with the guide body. The line is infinite: there are no bounds, contact forces, or relative orientation restrictions. Unlike a prismatic joint, this adds one equation, not two. It belongs to `mechanism.constraints`, not `mechanism.joints`, and is not a driver coordinate or a mechanical graph edge. Rendered by default as a dash-dot guide and point marker.
 
 ### Coordinate coupling
 
@@ -816,9 +816,20 @@ fig, ax = plot(config)
 fig.savefig("mechanism.svg")
 ```
 
-Kimech renders a schematic rigid-body scaffold rather than physical/CAD geometry. Separate grounded revolute pivots use individual triangular supports and are never connected by a ground-body scaffold; grounded prismatic joints retain their guides. Structural joint points define the primary mobile-link scaffold. Mobile links with fewer than two structural points fall back to their declared body points so plate-like bodies remain visually coherent. Auxiliary points on an already-defined scaffold remain markers and receive lightweight visual connectors to that scaffold. Ground does not use this fallback.
+Kimech renders a schematic rigid-body scaffold rather than physical/CAD geometry. Separate grounded revolute pivots use individual triangular supports and are never connected by a ground-body scaffold; grounded prismatic joints retain their guides. Structural joint points and geometric constraint anchors define the primary mobile-link scaffold. Mobile links with fewer than two structural points fall back to their declared body points so plate-like bodies remain visually coherent. Auxiliary points on an already-defined scaffold remain markers and receive lightweight visual connectors to that scaffold. Ground does not use this fallback.
 
-Joint glyph sizes are scaled from effective body scaffolds rather than arbitrary remote auxiliary points. The plot bounds still include all rendered geometry.
+Joint glyph sizes are scaled from effective body scaffolds rather than arbitrary remote auxiliary points. The plot bounds include the mechanism geometry; geometric constraint overlays do not expand the data limits.
+
+### Geometric constraint overlays
+
+```python
+fig, ax = plot(config, show_constraint_overlays=False)
+animation = animate(solution, show_constraint_overlays=False)
+```
+
+By default, distance constraints use thin purple dashed segments, and point-on-line constraints use teal dash-dot guide sections and open diamond markers. The representative guide follows its body, spans its anchor and the point's projection, and is clipped to the viewport; it does not imply physical slot limits. Coordinate couplings have no material connection and produce no fabricated gear or link graphics. The option hides only the overlays; it preserves body scaffolds and standard joint graphics.
+
+Plots and animations use the link and permanent-constraint snapshots of the result. Later added links, joints and constraints do not become part of an old visualization. Body point geometry remains live, as in other geometric result queries.
 
 ### Topology plotting
 
@@ -830,7 +841,7 @@ fig, ax = plot_topology(mechanism.topology())
 
 `plot_topology()` renders the structural body/joint multigraph rather than physical mechanism geometry. Body-node positions are deterministic display coordinates and do not encode link dimensions, local point coordinates, or a solved configuration.
 
-Ground and mobile bodies are visually distinct. Revolute and prismatic joints use different glyphs, and multiple joints between the same two bodies are rendered as separate curved connections so joint identity is preserved. Disconnected components are laid out separately.
+Ground and mobile bodies are visually distinct. Revolute and prismatic joints use different glyphs, and multiple joints between the same two bodies are rendered as separate curved connections so joint identity is preserved. Disconnected components are laid out separately. General constraints, including coordinate couplings, do not add mechanical graph edges.
 
 ### Animation
 
@@ -864,7 +875,7 @@ Public `Configuration` and `KinematicSolution` constructors validate the structu
 
 For `Configuration`, optional prescribed metadata is an ordered tuple of single-sample `KinematicDriver` objects. Every configuration driver must contain exactly one sample; acceleration data require velocity data.
 
-Result objects retain the link layout captured when constructed or solved. Solve-generated `KinematicSolution` objects retain the ordered driver tuple and the joint snapshot for downstream analyses such as one-driver sensitivity. This keeps the mapping between entities and stored state stable even if the mechanism object is later extended. Queries require entities compatible with the retained snapshot.
+Result objects retain the link layout captured when constructed or solved. Solve-generated `KinematicSolution` objects retain the ordered driver tuple and the permanent-constraint snapshot for downstream analyses such as one-driver sensitivity. This keeps the mapping between entities and stored state stable even if the mechanism object is later extended. Queries require entities compatible with the retained snapshot.
 
 ## 17. Examples and tests
 

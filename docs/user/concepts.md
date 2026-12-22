@@ -3,7 +3,7 @@
 ## Mechanism
 
 A {py:class}`~kimech.Mechanism` owns the ground body, mobile links, points, and
-permanent constraints. Kimech supports planar revolute and prismatic joints as well as ideal fixed-distance and point-on-line constraints.
+permanent constraints. Kimech supports planar revolute and prismatic joints as well as ideal fixed-distance, point-on-line and coordinate coupling constraints.
 
 The model is declarative: geometry and connectivity are defined first, then the
 solver operates on the completed mechanism.
@@ -71,6 +71,37 @@ np.testing.assert_allclose(result.joint_coordinates(slider),
 ```
 
 The mechanism has six mobile coordinates and five permanent equations. The slot is a geometric relation, not a mechanical joint or driver. Dedicated guide overlays are not yet available.
+
+## Coordinate coupling
+
+A {py:class}`~kimech.CoordinateCouplingConstraint` imposes a linear relation between two existing natural joint coordinates. Both joints must be registered before adding the relation. For ideal external gears with compatible coordinate conventions, the ratio is the negative tooth-count ratio, while an optional offset specifies the phase.
+
+```python
+import numpy as np
+from kimech import Mechanism, KinematicDriver, solve
+
+m = Mechanism("ideal external gears")
+gear_a, gear_b = m.add_link("gear_a"), m.add_link("gear_b")
+a = m.ground.add_point("A", (0, 0))
+b = m.ground.add_point("B", (3, 0))
+ja = m.revolute(a, gear_a.add_point("A", (0, 0)))
+jb = m.revolute(b, gear_b.add_point("B", (0, 0)))
+transmission = m.couple(ja, jb, ratio=-2.0, offset=0.3)
+
+theta = np.linspace(0, 4*np.pi, 40)
+result = solve(
+    m,
+    drivers=KinematicDriver(ja, position=theta,
+                            velocity=1.0, acceleration=0.0),
+    initial_guess={gear_a: (0, 0, 0), gear_b: (3, 0, 0.3)},
+)
+np.testing.assert_allclose(result.joint_coordinates(jb),
+                           -2.0*theta + 0.3, atol=1e-8)
+```
+
+The relation also supports rack-and-pinion (rotation to translation or vice versa) and coupled translations. A rack-and-pinion ratio in R/P order has units of length per radian; in P/R order it has units of radians per length. Offsets have the units of the second coordinate. Convert dimensioned ratios and offsets along with other lengths when changing units.
+
+The coupling removes one nominal degree of freedom, not one mechanical joint. It neither models tooth/contact geometry nor checks whether a physical transmission is feasible. Rotations remain continuous over multiple turns.
 
 ## Kinematic Driver
 

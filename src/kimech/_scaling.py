@@ -11,10 +11,11 @@ import numpy as np
 from ._evaluators import EquationDimension, constraint_evaluator, coordinate_evaluator
 from .driver import KinematicDriver
 from ._drivers import normalize_drivers
-from .joints import PrismaticJoint, RevoluteJoint
+from .joints import PrismaticJoint
+from .constraints import Constraint
+from ._constraint_references import constraint_references
 from .model import Link, Mechanism, Point
 
-_Joint = RevoluteJoint | PrismaticJoint
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +51,7 @@ class NumericalScaling:
 def build_numerical_scaling(
     mechanism: Mechanism,
     links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
+    joints: tuple[Constraint, ...],
     driver: KinematicDriver | Sequence[KinematicDriver],
     *,
     equation_dimensions: Sequence[EquationDimension] | None = None,
@@ -95,7 +96,7 @@ def _equation_scales(
 def infer_characteristic_length(
     mechanism: Mechanism,
     links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
+    joints: tuple[Constraint, ...],
     driver: KinematicDriver | Sequence[KinematicDriver],
 ) -> float:
     """Infer a positive linear scale from solve-relevant mechanism geometry."""
@@ -129,12 +130,12 @@ def infer_characteristic_length(
 
 
 def _structural_points_by_body(
-    joints: tuple[_Joint, ...],
+    joints: tuple[Constraint, ...],
 ) -> dict[object, list[Point]]:
     grouped: dict[object, list[Point]] = {}
     seen: dict[object, set[int]] = {}
     for joint in joints:
-        for point in (joint.point_a, joint.point_b):
+        for point in constraint_references(joint).points:
             body = point.body
             body_seen = seen.setdefault(body, set())
             if id(point) in body_seen:

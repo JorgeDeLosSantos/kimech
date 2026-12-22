@@ -7,6 +7,8 @@ from collections.abc import Sequence
 import numpy as np
 
 from ._assembly import EquationLayout
+from ._constraint_references import constraint_references, validate_references
+from .constraints import Constraint
 from ._evaluators import constraint_evaluator, coordinate_evaluator
 from ._geometry_context import GeometryEvaluation, GeometryLayout
 from .driver import KinematicDriver
@@ -22,9 +24,9 @@ def _context(mechanism, links, q, q_dot=None) -> GeometryEvaluation:
     return GeometryEvaluation(GeometryLayout(mechanism, links), q, q_dot)
 
 
-def _equations(joints, drivers) -> EquationLayout:
+def _equations(constraints, drivers) -> EquationLayout:
     return EquationLayout(
-        tuple(constraint_evaluator(joint) for joint in joints),
+        tuple(constraint_evaluator(constraint) for constraint in constraints),
         tuple(coordinate_evaluator(driver.joint) for driver in drivers),
     )
 
@@ -212,15 +214,21 @@ def _validate_context(
 def _validate_snapshots(
     mechanism: Mechanism,
     links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
+    constraints: tuple[Constraint, ...],
 ) -> None:
     _validate_mechanism_and_links(mechanism, links)
-    if not isinstance(joints, tuple):
-        raise TypeError("joints must be a tuple snapshot")
-    for joint in joints:
-        _validate_joint_bodies(mechanism, links, joint)
-        if not any(joint is owned_joint for owned_joint in mechanism.joints):
-            raise ValueError("joint in snapshot does not belong to this mechanism")
+    if not isinstance(constraints, tuple):
+        raise TypeError("constraints must be a tuple snapshot")
+    registered = mechanism.constraints
+    seen: set[int] = set()
+    for constraint in constraints:
+        if id(constraint) in seen:
+            raise ValueError("constraints snapshot must not contain duplicates")
+        seen.add(id(constraint))
+        references = constraint_references(constraint)
+        validate_references(mechanism, links, constraints, references)
+        if not any(constraint is owned for owned in registered):
+            raise ValueError("constraint in snapshot does not belong to this mechanism")
 
 
 def _validate_mechanism_and_links(
@@ -234,7 +242,7 @@ def _validate_mechanism_and_links(
     for link in links:
         if not isinstance(link, Link):
             raise TypeError("links must contain only Link objects")
-        if link.mechanism is not mechanism:
+        if link.mechanism is not mechanism or not any(link is owned for owned in mechanism.links):
             raise ValueError("link does not belong to this mechanism")
         if id(link) in seen:
             raise ValueError("links snapshot must not contain duplicates")

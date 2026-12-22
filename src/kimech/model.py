@@ -151,14 +151,12 @@ class Mechanism:
         Registration is by identity; structurally equal distinct objects are
         allowed, subject to later model validation.
         """
-        from .joints import PrismaticJoint, RevoluteJoint
+        from ._constraint_references import constraint_references, validate_references
 
-        if type(constraint) not in (RevoluteJoint, PrismaticJoint):
-            raise TypeError("unsupported constraint type; expected RevoluteJoint or PrismaticJoint")
+        references = constraint_references(constraint)
         if any(item is constraint for item in self._constraints):
             raise ValueError("constraint is already registered in this mechanism")
-        joint = cast("RevoluteJoint | PrismaticJoint", constraint)
-        self._ensure_joint_belongs_here(joint)
+        validate_references(self, self.links, self.constraints, references)
         self._constraints.append(constraint)
         return constraint
 
@@ -206,7 +204,7 @@ class Mechanism:
         return MechanismTopology(self)
 
     def mobility(self) -> int:
-        """Return the planar lower-pair structural mobility estimate."""
+        """Return nominal mobility: planar coordinates minus permanent scalar equations."""
         from .validation import structural_mobility
 
         return structural_mobility(self)
@@ -219,16 +217,6 @@ class Mechanism:
 
     def __getitem__(self, name: str) -> Link:
         return self._links_by_name[name]
-
-    def _ensure_joint_belongs_here(self, joint: RevoluteJoint | PrismaticJoint) -> None:
-        for point in (joint.point_a, joint.point_b):
-            body = point.body
-            if body.mechanism is not self:
-                raise ValueError("joint points must belong to this mechanism")
-            if body is not self.ground and not any(body is link for link in self._links):
-                raise ValueError("joint point body is not registered in this mechanism")
-            if not any(point is owned_point for owned_point in body.points):
-                raise ValueError("joint point is not registered on its body")
 
     def __repr__(self) -> str:
         return f"Mechanism(name={self.name!r}, links={len(self.links)}, joints={len(self.joints)})"

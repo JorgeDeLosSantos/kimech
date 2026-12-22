@@ -37,7 +37,7 @@ result = solve(
 rocker_angles = result.joint_coordinates(output_joint)
 ```
 
-The two models describe the same motion of the crank and rocker on the same assembly branch, but the reduced model has no coupler body or coupler pose. The distance itself is not a driver. Distance-specific drawing overlays will be added separately; this example focuses on the numerical analysis.
+The two models describe the same motion of the crank and rocker on the same assembly branch, but the reduced model has no coupler body or coupler pose. The distance itself is not a driver. The distance is shown as a thin dashed segment by default, not as a rigid coupler.
 
 ## Point-on-line constraint
 
@@ -70,7 +70,7 @@ np.testing.assert_allclose(result.joint_coordinates(slider),
                            1.2 * np.cos(theta), atol=1e-8)
 ```
 
-The mechanism has six mobile coordinates and five permanent equations. The slot is a geometric relation, not a mechanical joint or driver. Dedicated guide overlays are not yet available.
+The mechanism has six mobile coordinates and five permanent equations. The slot is a geometric relation, not a mechanical joint or driver. The point-on-line overlay shows a dash-dot guide and an open diamond at the pin.
 
 ## Coordinate coupling
 
@@ -101,7 +101,7 @@ np.testing.assert_allclose(result.joint_coordinates(jb),
 
 The relation also supports rack-and-pinion (rotation to translation or vice versa) and coupled translations. A rack-and-pinion ratio in R/P order has units of length per radian; in P/R order it has units of radians per length. Offsets have the units of the second coordinate. Convert dimensioned ratios and offsets along with other lengths when changing units.
 
-The coupling removes one nominal degree of freedom, not one mechanical joint. It neither models tooth/contact geometry nor checks whether a physical transmission is feasible. Rotations remain continuous over multiple turns.
+The coupling removes one nominal degree of freedom, not one mechanical joint. It neither models tooth/contact geometry nor checks whether a physical transmission is feasible. Rotations remain continuous over multiple turns. The visualization does not invent gear geometry or a material connection for the coupling.
 
 ## Kinematic Driver
 

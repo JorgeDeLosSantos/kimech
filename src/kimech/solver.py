@@ -37,7 +37,6 @@ def solve(
     selected = normalize_drivers(drivers)
 
     links = mechanism.links
-    joints = mechanism.joints
     constraints = mechanism.constraints
     report = mechanism.validate()
     if not report.is_valid:
@@ -155,7 +154,7 @@ def solve(
             )
 
     return KinematicSolution._from_snapshot(
-        mechanism, links, joints, selected, coordinates,
+        mechanism, problem.links, problem.constraints, selected, coordinates,
         coordinate_velocities=coordinate_velocities,
         coordinate_accelerations=coordinate_accelerations,
         time=time_values, diagnostics=diagnostics,

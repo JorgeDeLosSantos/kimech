@@ -279,3 +279,10 @@ Differentiating the scalar squared-distance equation gives the reference speed a
 | Visualization | Mixed plot and sliced animation after model extension, fixed viewport, in-place overlays, SVG and GIF rendering; visual inspection at three configurations |
 
 Fifteen new parameterized cases are included. A local directed harness (not the complete pytest runner) passed 394 cases including existing numerical and visual regressions. No production-module changes were needed during D11. Full tests/docs CI and local confirmation remain the integration gate for H3; after D11 is accepted, freeze features and proceed only with documentation/examples, stabilization and release work. S04 and S05 remain explicitly deferred.
+
+
+### D12 documentation and examples
+
+D11 was integrated as `71c1456`, with the user's local verification and successful tests CI (docs CI was not triggered by the D11 test/internal-design-only change). H3 is closed; feature scope is frozen.
+
+D12 provides the public migration guide, updated theory-to-API equation catalog and scalar counting rule, current README/user navigation, and five runnable examples (reduced four-bar, Scotch yoke including relative-angle decomposition, rotating slot, four coordinate coupling combinations, and mixed Multi-DOF). Each example exposes an analysis function and performs numerical checks; five smoke cases are added to the normal test suite. All five scripts and a directed local harness of 399 cases passed. Documentation CI remains the build gate; Colab instructions are provided for external verification, not a claim of execution in Colab. Version metadata and the published changelog remain D13 work. No production modules are changed.

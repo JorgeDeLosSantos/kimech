@@ -203,7 +203,7 @@ def test_valid_mechanism_with_non_unit_mobility_is_rejected():
     mechanism.revolute(fixed, point)
 
     assert mechanism.validate().is_valid
-    with pytest.raises(InvalidModelError, match="mobility 1"):
+    with pytest.raises(InvalidModelError, match="negative nominal mobility"):
         solve(
             mechanism,
             drivers=KinematicDriver(
@@ -609,3 +609,4 @@ def test_time_does_not_change_position_continuation_or_solution_state():
         timed.diagnostics.strategies,
         untimed.diagnostics.strategies,
     )
+

@@ -66,7 +66,7 @@ src/
         └── animation.py
 ```
 
-The package remains intentionally flat. Mechanism-specific solver classes, backend registries, and plugin systems are not part of `0.7.0`.
+The package remains intentionally flat. Mechanism-specific solver classes, backend registries, and plugin systems are not part of `0.8.0`.
 
 ### Module responsibilities
 
@@ -604,7 +604,7 @@ It evaluates the local derivative
 \frac{dq}{du}
 \]
 
-at every requested configuration, where `u` is the coordinate prescribed by `solution.drivers[0]`. For 0.7.0, `driver_sensitivity()` remains limited to solutions with **exactly one** driver and rejects Multi-DOF solutions explicitly. Sensitivity is not a time derivative and does not require driver velocity or acceleration data.
+at every requested configuration, where `u` is the coordinate prescribed by `solution.drivers[0]`. In 0.8.0, `driver_sensitivity()` remains limited to solutions with **exactly one** driver and rejects Multi-DOF solutions explicitly. Sensitivity is not a time derivative and does not require driver velocity or acceleration data.
 
 `DriverSensitivity` exposes:
 
@@ -630,7 +630,7 @@ See [`study-0.5.0-input-sensitivity.md`](study-0.5.0-input-sensitivity.md).
 
 ## 10. Intentional breaking changes
 
-Because Kimech remains pre-`1.0`, API cleanups are applied without compatibility aliases.
+For `0.8.0`, existing public R/P model factories and the `drivers=` solve contract are preserved. The new canonical permanent-rank names retain compatibility aliases; general constraints change the interpretation of the old names. See [migration to 0.8.0](user/migration-0.8.0.md). Earlier pre-1.0 breaking changes remain historical.
 
 For `0.7.0` (breaking change):
 
@@ -724,7 +724,7 @@ The metrics are evaluated from Kimech's **dimensionless scaled solve Jacobian**,
 
 rather than from the raw dimensional Jacobian. Consequently, the diagnostics are intended to remain comparable when a mechanism is expressed in different but consistent linear units.
 
-The reported matrix is the Jacobian of the complete driven position problem: all joint-constraint rows plus the prescribed-driver row. Therefore these quantities diagnose the conditioning and rank of the **chosen solve formulation**. They may depend on which joint coordinate is selected by the driver and should not be interpreted as a driver-independent classification of the mechanism.
+The reported matrix is the Jacobian of the complete driven position problem: all permanent scalar constraint rows plus the prescribed-driver rows. Therefore these quantities diagnose the conditioning and rank of the **chosen solve formulation**. They may depend on which joint coordinate is selected by the driver and should not be interpreted as a driver-independent classification of the mechanism.
 
 The initial diagnostics are deliberately descriptive rather than prescriptive:
 
@@ -819,7 +819,7 @@ report.warnings
 report.is_valid
 ```
 
-The mobility value is the nominal count of planar generalized coordinates minus permanent scalar equations. A distance contributes one row, while each R/P joint contributes two. Validation does not promise complete detection of redundant constraints, special geometric degeneracies, toggles, or singularities.
+The mobility value is the nominal count of planar generalized coordinates minus permanent scalar equations. Each general geometric constraint contributes one row, while each R/P joint contributes two. Validation does not promise complete detection of redundant constraints, special geometric degeneracies, toggles, or singularities.
 
 ## 15. Visualization
 
@@ -899,6 +899,11 @@ The examples deliberately separate geometric motion/animation from quantitative 
 
 ```text
 examples/
+├── coordinate_coupling.py
+├── mixed_constraints.py
+├── reduced_four_bar.py
+├── rotating_slot.py
+├── scotch_yoke.py
 ├── four_bar.py
 ├── four_bar_analysis.py
 ├── serial_two_revolute.py
@@ -913,8 +918,14 @@ examples/
 - `slider_crank_analysis.py` plots slider displacement, velocity, and acceleration versus crank angle and demonstrates equivalent prismatic-input reconstruction.
 - `slider_crank_analysis_comparison.py` compares position, velocity, and acceleration with an independent closed-form slider-crank solution.
 
+- `reduced_four_bar.py`: ideal distance in place of a coupler body, with independent circle-intersection and differential checks.
+- `scotch_yoke.py`: point-on-line and relative-angle decomposition of a prismatic joint, with analytical motion checks.
+- `rotating_slot.py`: guide carried by a rotating lever, with analytical angular position, velocity, and acceleration.
+- `coordinate_coupling.py`: R/R, R/P, P/R, and P/P relations, including signed ratios and explicit phase.
+- `mixed_constraints.py`: two independent drivers and all four additional constraints in one mechanism.
+
 The test suite covers model/constraint behavior, position solving, differential result state, velocity and acceleration solves, analytic second-order terms, four-bar and slider-crank acceptance, prismatically driven inverse analysis, topology and topology visualization, structured failure observability, input sensitivity, complex-mechanism regression acceptance, visualization, and package metadata.
 
 ## 18. Deliberately absent API
 
-The unreleased `0.7.0` API supports multiple simultaneous independent R/P drivers and general fully prescribed Multi-DOF kinematics. Motion laws, dynamics, forces, masses/inertias, pseudo-arclength continuation, branch enumeration, renderer/backend registries, and mechanism-specific solver classes remain outside scope. `driver_sensitivity()` remains intentionally restricted to a single driver.
+The `0.8.0` API supports multiple simultaneous independent R/P drivers and generalized permanent constraints for fully prescribed Multi-DOF kinematics. Undriven zero-mobility solves, contacts, unilateral inequalities, custom evaluators and redundant rectangular systems remain unsupported. Motion laws, dynamics, forces, masses/inertias, pseudo-arclength continuation, branch enumeration, renderer/backend registries, and mechanism-specific solver classes remain outside scope. `driver_sensitivity()` remains intentionally restricted to a single driver.

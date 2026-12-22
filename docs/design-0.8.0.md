@@ -147,6 +147,8 @@ J = n^T (J_P - J_A) + s^T J_n
 gamma = n^T (gamma_P - gamma_A) + 2 n_dot^T s_dot + gamma_n^T s
 ```
 
+D07 implements the relation with `PointOnLineConstraint` and `mechanism.point_on_line()`. The evaluator reuses the signed projection primitive already used for prismatic joints, with the local normal on the guide body. Finite-difference tests include both ground roles and a rotating guide; analytical Scotch-yoke and rotating-slot regressions cover position, velocity, acceleration and sensitivity in meters and millimeters. No solver or continuation algorithm changes are needed; dedicated visualization remains D09.
+
 ### CoordinateCouplingConstraint (required)
 
 Two distinct registered joints, A and B, with natural relative coordinates h_A and h_B as defined by drivers. Finite nonzero signed ratio k and finite offset c (default zero, never inferred from initial configuration). All four R/R, R/P, P/R, P/P combinations use the same evaluator.

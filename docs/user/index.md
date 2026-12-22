@@ -32,7 +32,7 @@ solution = solve(
 )
 ```
 
-The **0.8.0 development branch** supports multiple simultaneous
+Kimech **0.8.0** supports multiple simultaneous
 independent R/P drivers and generalized permanent constraints. Dynamics, automatic driver
 selection, branch enumeration, pseudo-arclength continuation and continuous
 motion-law objects remain outside this release.

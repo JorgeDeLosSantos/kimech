@@ -2,6 +2,7 @@
 
 from .constraints import (
     Constraint, CoordinateCouplingConstraint, DistanceConstraint, PointOnLineConstraint,
+    RelativeAngleConstraint,
 )
 from .diagnostics import SolveDiagnosticSummary, SolveDiagnostics
 from .driver import KinematicDriver
@@ -25,6 +26,7 @@ __all__ = [
     "DistanceConstraint",
     "CoordinateCouplingConstraint",
     "PointOnLineConstraint",
+    "RelativeAngleConstraint",
     "Ground",
     "DriverSensitivity",
     "InvalidModelError",

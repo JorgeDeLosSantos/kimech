@@ -8,6 +8,7 @@ from itertools import combinations
 
 import numpy as np
 
+from ._evaluators import EquationDimension, constraint_evaluator, coordinate_evaluator
 from .driver import KinematicDriver
 from ._drivers import normalize_drivers
 from .joints import PrismaticJoint, RevoluteJoint
@@ -51,6 +52,8 @@ def build_numerical_scaling(
     links: tuple[Link, ...],
     joints: tuple[_Joint, ...],
     driver: KinematicDriver | Sequence[KinematicDriver],
+    *,
+    equation_dimensions: Sequence[EquationDimension] | None = None,
 ) -> NumericalScaling:
     """Build one global dimensionless scaling for a complete solve call."""
     length = infer_characteristic_length(
@@ -62,25 +65,31 @@ def build_numerical_scaling(
     coordinate_block = np.array([length, length, 1.0], dtype=float)
     coordinate_scale = np.tile(coordinate_block, len(links))
 
-    residual_entries: list[float] = []
-    for joint in joints:
-        if isinstance(joint, RevoluteJoint):
-            residual_entries.extend((length, length))
-        elif isinstance(joint, PrismaticJoint):
-            residual_entries.extend((length, 1.0))
-        else:  # pragma: no cover - guarded by the public model
-            raise TypeError(f"unsupported joint type: {type(joint).__name__}")
-
-    for selected in normalize_drivers(driver):
-        if isinstance(selected.joint, RevoluteJoint):
-            residual_entries.append(1.0)
-        elif isinstance(selected.joint, PrismaticJoint):
-            residual_entries.append(length)
-        else:  # pragma: no cover - guarded by KinematicDriver
-            raise TypeError(f"unsupported driver joint type: {type(selected.joint).__name__}")
-
-    residual_scale = np.asarray(residual_entries, dtype=float)
+    if equation_dimensions is None:
+        equation_dimensions = tuple(
+            dimension
+            for joint in joints
+            for dimension in constraint_evaluator(joint).dimensions
+        ) + tuple(
+            dimension
+            for selected in normalize_drivers(driver)
+            for dimension in coordinate_evaluator(selected.joint).dimensions
+        )
+    residual_scale = _equation_scales(length, equation_dimensions)
     return NumericalScaling(length, coordinate_scale, residual_scale)
+
+
+def _equation_scales(
+    length: float, dimensions: Sequence[EquationDimension],
+) -> np.ndarray:
+    """Scale rows according to evaluator metadata, not constraint type."""
+    factors = {
+        EquationDimension.LENGTH: length,
+        EquationDimension.LENGTH_SQUARED: length * length,
+        EquationDimension.ANGLE: 1.0,
+        EquationDimension.DIMENSIONLESS: 1.0,
+    }
+    return np.asarray([factors[dimension] for dimension in dimensions], dtype=float)
 
 
 def infer_characteristic_length(

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ._differential import solve_driver_tangent
-from ._scaling import build_numerical_scaling
+from ._differential import solve_prepared_tangent
+from ._problem import prepare_problem
 from .driver import KinematicDriver
 from .joints import PrismaticJoint, RevoluteJoint
 from .model import Ground, Link, Point
@@ -29,7 +29,7 @@ class DriverSensitivity:
         "_coordinates",
         "_driver",
         "_driver_positions",
-        "_joints",
+        "_constraints",
         "_links",
         "_mechanism",
     )
@@ -56,7 +56,7 @@ class DriverSensitivity:
 
         self._mechanism = solution.mechanism
         self._links = solution._links
-        self._joints = solution._joints
+        self._constraints = solution._constraints
         self._driver = solution.drivers[0]
         self._driver_positions = solution.drivers[0]._position_history().copy()
         self._coordinates = solution.coordinates
@@ -100,7 +100,7 @@ class DriverSensitivity:
         """Return joint-coordinate derivatives with respect to the driver coordinate."""
         if not isinstance(joint, (RevoluteJoint, PrismaticJoint)):
             raise TypeError("joint must be a RevoluteJoint or PrismaticJoint")
-        if not any(joint is item for item in self._joints):
+        if not any(joint is item for item in self._constraints):
             raise ValueError("joint does not belong to this sensitivity snapshot")
         _validate_joint(self._mechanism, self._links, joint)
 
@@ -113,6 +113,7 @@ class DriverSensitivity:
         return Configuration._from_snapshot(
             self._mechanism,
             self._links,
+            self._constraints,
             self._coordinates[index],
             coordinate_velocities=self._coordinate_derivatives[index],
             drivers=KinematicDriver(
@@ -132,28 +133,20 @@ def driver_sensitivity(solution: KinematicSolution) -> DriverSensitivity:
         raise ValueError("driver_sensitivity currently requires exactly one driver")
 
     links = solution._links
-    joints = solution._joints
     driver = solution.drivers[0]
     driver_positions = driver._position_history()
     coordinates = solution.coordinates
 
-    scaling = build_numerical_scaling(
-        solution.mechanism,
-        links,
-        joints,
-        driver,
+    problem = prepare_problem(
+        solution.mechanism, links, solution._constraints, driver,
     )
 
     derivatives = np.empty_like(coordinates)
     for index, (driver_value, q) in enumerate(zip(driver_positions, coordinates)):
-        derivatives[index] = solve_driver_tangent(
-            solution.mechanism,
-            links,
-            joints,
-            driver,
+        derivatives[index] = solve_prepared_tangent(
+            problem,
             q,
             float(driver_value),
-            scaling,
             sample_index=index,
         )
 

@@ -18,6 +18,24 @@ Core model
 .. autoclass:: kimech.Point
    :members:
 
+.. autoclass:: kimech.Constraint
+   :members:
+
+.. autoclass:: kimech.DistanceConstraint
+   :members:
+
+.. autoclass:: kimech.PointOnLineConstraint
+   :members:
+
+.. autoclass:: kimech.CoordinateCouplingConstraint
+   :members:
+
+.. autoclass:: kimech.RelativeAngleConstraint
+   :members:
+
+.. autoclass:: kimech.Joint
+   :members:
+
 .. autoclass:: kimech.RevoluteJoint
    :members:
 

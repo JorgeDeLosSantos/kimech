@@ -87,3 +87,17 @@ jobs:
           assert abs(result.joint_coordinates(jb)[0] + 0.3) < 1e-8
           print("Installed wheel Multi-DOF smoke test passed")
           PY
+          for script in reduced_four_bar scotch_yoke rotating_slot coordinate_coupling mixed_constraints; do
+            /tmp/kimech-wheel-check/bin/python "examples/$script.py"
+          done
+          python - <<'PY'
+          from pathlib import Path
+          import tarfile
+
+          archive, = Path("dist").glob("*.tar.gz")
+          with tarfile.open(archive) as source:
+              paths = {"/".join(name.split("/")[1:]) for name in source.getnames()}
+          expected = {p.as_posix() for p in Path("examples").glob("*.py")}
+          assert expected and expected <= paths, sorted(expected - paths)
+          print("All repository Python examples included in the sdist")
+          PY

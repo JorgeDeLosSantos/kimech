@@ -203,7 +203,7 @@ def test_valid_mechanism_with_non_unit_mobility_is_rejected():
     mechanism.revolute(fixed, point)
 
     assert mechanism.validate().is_valid
-    with pytest.raises(InvalidModelError, match="mobility 1"):
+    with pytest.raises(InvalidModelError, match="negative nominal mobility"):
         solve(
             mechanism,
             drivers=KinematicDriver(
@@ -297,36 +297,30 @@ def test_position_sweep_uses_input_tangent_predictor(monkeypatch):
     guesses = []
 
     def fake_solve_configuration(
-        mechanism_arg,
-        links,
-        joints,
-        input_joint,
+        problem,
         input_value,
         initial_q,
-        scaling,
         *,
         sample_index=None,
     ):
-        assert mechanism_arg is mechanism
+        assert problem.links == mechanism.links
+        assert problem.constraints == mechanism.constraints
         guesses.append(initial_q.copy())
         return np.array([0.0, 0.0, input_value])
 
     def fake_driver_tangent(
-        mechanism_arg,
-        links,
-        joints,
-        input_joint,
+        problem,
         q,
         input_value,
-        scaling,
         *,
         sample_index=None,
     ):
-        assert mechanism_arg is mechanism
+        assert problem.links == mechanism.links
+        assert problem.constraints == mechanism.constraints
         return np.array([0.0, 0.0, 1.0])
 
     monkeypatch.setattr("kimech.solver._solve_configuration", fake_solve_configuration)
-    monkeypatch.setattr("kimech.solver.solve_driver_tangent", fake_driver_tangent)
+    monkeypatch.setattr("kimech.solver.solve_prepared_tangent", fake_driver_tangent)
 
     solution = solve(
         mechanism,
@@ -355,13 +349,9 @@ def test_position_sweep_retries_warm_start_when_predictor_corrector_fails(monkey
     guesses = []
 
     def fake_solve_configuration(
-        mechanism_arg,
-        links,
-        joints,
-        input_joint,
+        problem,
         input_value,
         initial_q,
-        scaling,
         *,
         sample_index=None,
     ):
@@ -374,7 +364,7 @@ def test_position_sweep_retries_warm_start_when_predictor_corrector_fails(monkey
         return np.array([0.0, 0.0, 1.0])
 
     monkeypatch.setattr("kimech.solver._solve_configuration", fake_solve_configuration)
-    monkeypatch.setattr("kimech.solver.solve_driver_tangent", fake_driver_tangent)
+    monkeypatch.setattr("kimech.solver.solve_prepared_tangent", fake_driver_tangent)
 
     solution = solve(
         mechanism,
@@ -398,13 +388,9 @@ def test_position_sweep_falls_back_to_warm_start_when_tangent_solve_fails(monkey
     guesses = []
 
     def fake_solve_configuration(
-        mechanism_arg,
-        links,
-        joints,
-        input_joint,
+        problem,
         input_value,
         initial_q,
-        scaling,
         *,
         sample_index=None,
     ):
@@ -415,7 +401,7 @@ def test_position_sweep_falls_back_to_warm_start_when_tangent_solve_fails(monkey
         raise KinematicSolveError("deliberate tangent failure")
 
     monkeypatch.setattr("kimech.solver._solve_configuration", fake_solve_configuration)
-    monkeypatch.setattr("kimech.solver.solve_driver_tangent", failed_driver_tangent)
+    monkeypatch.setattr("kimech.solver.solve_prepared_tangent", failed_driver_tangent)
 
     solution = solve(
         mechanism,
@@ -437,13 +423,9 @@ def test_adaptive_subdivision_recovers_failed_requested_step(monkeypatch):
     calls = []
 
     def fake_solve_configuration(
-        mechanism_arg,
-        links,
-        joints,
-        input_joint,
+        problem,
         input_value,
         initial_q,
-        scaling,
         *,
         sample_index=None,
     ):
@@ -454,7 +436,7 @@ def test_adaptive_subdivision_recovers_failed_requested_step(monkeypatch):
         return np.array([0.0, 0.0, input_value])
 
     def fake_predict(*args, **kwargs):
-        return args[4].copy()
+        return args[1].copy()
 
     monkeypatch.setattr("kimech.solver._solve_configuration", fake_solve_configuration)
     monkeypatch.setattr("kimech.solver._predict_next_configuration", fake_predict)
@@ -481,13 +463,9 @@ def test_adaptive_subdivision_hides_internal_samples(monkeypatch):
     mechanism, link, joint = _single_revolute()
 
     def fake_solve_configuration(
-        mechanism_arg,
-        links,
-        joints,
-        input_joint,
+        problem,
         input_value,
         initial_q,
-        scaling,
         *,
         sample_index=None,
     ):
@@ -499,7 +477,7 @@ def test_adaptive_subdivision_hides_internal_samples(monkeypatch):
     monkeypatch.setattr("kimech.solver._solve_configuration", fake_solve_configuration)
     monkeypatch.setattr(
         "kimech.solver._predict_next_configuration",
-        lambda mechanism_arg, links, joints, input_joint, q, input_value, next_input_value, scaling, sample_index=None:
+        lambda problem, q, input_value, next_input_value, sample_index=None:
             q.copy(),
     )
 
@@ -523,13 +501,9 @@ def test_impossible_target_preserves_original_failure_after_subdivision(monkeypa
     mechanism, link, joint = _single_revolute()
 
     def fake_solve_configuration(
-        mechanism_arg,
-        links,
-        joints,
-        input_joint,
+        problem,
         input_value,
         initial_q,
-        scaling,
         *,
         sample_index=None,
     ):
@@ -540,7 +514,7 @@ def test_impossible_target_preserves_original_failure_after_subdivision(monkeypa
     monkeypatch.setattr("kimech.solver._solve_configuration", fake_solve_configuration)
     monkeypatch.setattr(
         "kimech.solver._predict_next_configuration",
-        lambda mechanism_arg, links, joints, input_joint, q, input_value, next_input_value, scaling, sample_index=None:
+        lambda problem, q, input_value, next_input_value, sample_index=None:
             q.copy(),
     )
 
@@ -635,3 +609,4 @@ def test_time_does_not_change_position_continuation_or_solution_state():
         timed.diagnostics.strategies,
         untimed.diagnostics.strategies,
     )
+

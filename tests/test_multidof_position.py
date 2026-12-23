@@ -138,9 +138,10 @@ def test_multidof_adaptive_subdivision_is_along_the_input_segment(monkeypatch):
 
     mechanism, first, second, _, j1, j2 = _serial_2r()
     calls = []
+    problems = []
 
-    def fake_correct(mechanism_arg, links, joints, input_drivers, values,
-                     initial_q, scaling, *, sample_index=None):
+    def fake_correct(problem, values, initial_q, *, sample_index=None):
+        problems.append(problem)
         values = np.asarray(values, dtype=float)
         calls.append(values.copy())
         # Simulate a corrector that can accept only short steps.
@@ -153,7 +154,7 @@ def test_multidof_adaptive_subdivision_is_along_the_input_segment(monkeypatch):
     monkeypatch.setattr("kimech.solver._solve_configuration", fake_correct)
     monkeypatch.setattr(
         "kimech.solver._predict_next_configuration",
-        lambda mechanism, links, joints, drivers, q, start, target, scaling,
+        lambda problem, q, start, target,
                sample_index=None: q.copy(),
     )
     result = solve(
@@ -172,6 +173,7 @@ def test_multidof_adaptive_subdivision_is_along_the_input_segment(monkeypatch):
     assert result.diagnostics.corrector_attempts[1] == 7
     assert any(np.allclose(sample, [0.1, 0.05]) for sample in calls)
     assert any(np.allclose(sample, [0.05, 0.025]) for sample in calls)
+    assert all(problem is problems[0] for problem in problems)
 
 
 def test_single_driver_and_singleton_sequence_share_solver_and_diagnostics():

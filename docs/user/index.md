@@ -4,7 +4,8 @@
 
 Kimech models planar rigid-body mechanisms declaratively and solves position,
 velocity, and acceleration kinematics for fully prescribed planar mechanisms
-with revolute and prismatic joints, including Multi-DOF systems.
+with revolute and prismatic joints plus ideal distance, point-on-line,
+coordinate coupling and relative-angle constraints, including Multi-DOF systems.
 
 The public workflow is centered on four concepts:
 
@@ -31,8 +32,8 @@ solution = solve(
 )
 ```
 
-The **unreleased 0.7.0 development branch** supports multiple simultaneous
-independent drivers for planar R/P mechanisms. Dynamics, automatic driver
+Kimech **0.8.0** supports multiple simultaneous
+independent R/P drivers and generalized permanent constraints. Dynamics, automatic driver
 selection, branch enumeration, pseudo-arclength continuation and continuous
 motion-law objects remain outside this release.
 
@@ -41,6 +42,7 @@ motion-law objects remain outside this release.
 :caption: Getting started
 
 getting-started
+migration-0.8.0
 ```
 
 ```{toctree}

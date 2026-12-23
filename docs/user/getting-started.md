@@ -14,7 +14,7 @@ For plotting, animation, and GIF support:
 pip install "kimech[viz]"
 ```
 
-To test an unreleased development checkout (including the 0.7.0 branch before publication), install locally:
+To work with a development checkout or the source for a tagged release, install locally:
 
 ```bash
 pip install -e ".[dev,viz,docs]"
@@ -77,4 +77,5 @@ with one sample. Access its configuration with `solution[0]`.
 
 Read [Core concepts](concepts.md) for the model/result vocabulary, then
 [Time-aware kinematics](time-aware-kinematics.md) if your prescribed coordinate
-has physical velocity or acceleration.
+has physical velocity or acceleration. If you are upgrading from 0.7.0, see
+[Migration to 0.8.0](migration-0.8.0.md).

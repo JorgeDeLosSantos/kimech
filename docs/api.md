@@ -1,6 +1,6 @@
 # Kimech — Package structure and public API
 
-> Status: public API prepared for `0.7.0` (publication pending).
+> Status: public API for `0.8.0`.
 >
 > Kimech `0.7.0` intentionally breaks the older `0.6.x` `driver=` API. See [`CHANGELOG.md`](../CHANGELOG.md) for migration guidance. [`study-0.6.0-kinematic-driver.md`](study-0.6.0-kinematic-driver.md) is historical.
 
@@ -46,6 +46,7 @@ src/
 └── kimech/
     ├── __init__.py
     ├── model.py
+    ├── constraints.py
     ├── joints.py
     ├── driver.py
     ├── topology.py
@@ -65,11 +66,12 @@ src/
         └── animation.py
 ```
 
-The package remains intentionally flat. Mechanism-specific solver classes, backend registries, and plugin systems are not part of `0.7.0`.
+The package remains intentionally flat. Mechanism-specific solver classes, backend registries, and plugin systems are not part of `0.8.0`.
 
 ### Module responsibilities
 
 - `model.py` owns `Mechanism`, `Link`, `Ground`, and `Point`, including topology and local point geometry. Models do not store solved state or perform numerical solves.
+- `constraints.py` owns the public `Constraint` base and immutable `DistanceConstraint`, `PointOnLineConstraint`, `CoordinateCouplingConstraint`, and `RelativeAngleConstraint`.
 - `joints.py` owns immutable `RevoluteJoint` and `PrismaticJoint` domain objects.
 - `driver.py` owns `KinematicDriver`, the prescribed kinematic coordinate and its optional differential data.
 - `topology.py` owns immutable-from-the-caller's-perspective structural topology snapshots through `MechanismTopology`.
@@ -94,7 +96,13 @@ The public core surface is available from `kimech`:
 ```python
 from kimech import (
     Configuration,
+    Constraint,
+    DistanceConstraint,
+    CoordinateCouplingConstraint,
+    RelativeAngleConstraint,
+    PointOnLineConstraint,
     Ground,
+    Joint,
     KinematicDriver,
     DriverSensitivity,
     InvalidModelError,
@@ -152,18 +160,30 @@ class Mechanism:
     def links(self) -> tuple[Link, ...]: ...
 
     @property
+    def constraints(self) -> tuple[Constraint, ...]: ...
+
+    @property
     def joints(self) -> tuple[RevoluteJoint | PrismaticJoint, ...]: ...
 
     def add_link(self, name: str) -> Link: ...
     def revolute(...) -> RevoluteJoint: ...
     def prismatic(...) -> PrismaticJoint: ...
+    def distance(point_a, point_b, *, distance: float, name=None) -> DistanceConstraint: ...
+    def point_on_line(point, line_point, *, axis, name=None) -> PointOnLineConstraint: ...
+    def couple(joint_a, joint_b, *, ratio: float, offset: float = 0.0, name=None) -> CoordinateCouplingConstraint: ...
+    def relative_angle(body_a, body_b, *, angle: float, name=None) -> RelativeAngleConstraint: ...
+    @property
+    def coordinate_count(self) -> int: ...
+    @property
+    def constraint_equation_count(self) -> int: ...
+    def add_constraint(self, constraint: Constraint) -> Constraint: ...
     def topology(self) -> MechanismTopology: ...
     def mobility(self) -> int: ...
     def validate(self) -> ValidationReport: ...
     def __getitem__(self, name: str) -> Link: ...
 ```
 
-`links` and `joints` are tuples in deterministic creation order. Both prismatic axes are explicit and required.
+`links` and `constraints` are tuples in deterministic registration order. `joints` is the filtered view of mechanical joints, preserving order and identity. Both prismatic axes are explicit and required. The read-only `coordinate_count` is three per mobile link; `constraint_equation_count` is the number of permanent scalar equations, not the number of constraint objects. Neither includes drivers. `mobility()` is their difference, not a numerical rank or proof of finite mobility.
 
 ### `Link`, `Ground`, and `Point`
 
@@ -183,6 +203,59 @@ A `Point` exposes `name`, `body`, and `local`. `local` returns a safe NumPy copy
 
 `PrismaticJoint` additionally stores normalized local `axis_a` and `axis_b`. `axis_a` defines the sign of the natural prismatic coordinate and its derivatives.
 
+
+### Distance constraints
+
+`DistanceConstraint(point_a, point_b, distance, name=None)` is an immutable permanent relation, not a joint. Its two points must be on distinct bodies in the same mechanism, and the distance must be a finite positive scalar in the model's length units. Both reference points must be registered on their bodies before the constraint is registered.
+
+```python
+from kimech import DistanceConstraint
+
+span = mechanism.distance(point_a, point_b, distance=150.0, name="AB")
+# Equivalent construction (register once, instead of the factory):
+# span = mechanism.add_constraint(DistanceConstraint(point_a, point_b, 150.0))
+```
+
+Each distance contributes one equation, `dot(r_B - r_A, r_B - r_A) - distance**2 = 0`, and no mobile link or driver coordinate. Use a revolute joint for point coincidence rather than prescribing zero distance. It is included in `mechanism.constraints`, structural mobility, dependency validation and solve snapshots, but not `mechanism.joints` or the mechanical joint graph. Rendered by default as a thin dashed distance overlay.
+
+### Point-on-line constraints
+
+`PointOnLineConstraint(point, line_point, axis, name=None)` is an immutable scalar relation. The point and line anchor must be registered on distinct bodies in the same mechanism. The axis is a finite nonzero local direction on the line anchor's body and is normalized; the guide may be fixed or move and rotate.
+
+```python
+from kimech import PointOnLineConstraint
+
+slot = mechanism.point_on_line(point, line_point, axis=(0, 1), name="slot")
+# Equivalent construction (register once, instead of the factory):
+# slot = mechanism.add_constraint(PointOnLineConstraint(point, line_point, (0, 1)))
+```
+
+The equation is `dot(normal, r_point - r_line_point) = 0`, where the normal rotates with the guide body. The line is infinite: there are no bounds, contact forces, or relative orientation restrictions. Unlike a prismatic joint, this adds one equation, not two. It belongs to `mechanism.constraints`, not `mechanism.joints`, and is not a driver coordinate or a mechanical graph edge. Rendered by default as a dash-dot guide and point marker.
+
+### Coordinate coupling
+
+`CoordinateCouplingConstraint(joint_a, joint_b, ratio, offset=0.0, name=None)` imposes `h_b = ratio * h_a + offset` on the same natural joint coordinates used by drivers. Both joints must be distinct registered revolute or prismatic joint instances of the same mechanism. The ratio is a finite nonzero signed scalar in units B/A; the finite offset is in units B and defaults to zero (never inferred).
+
+```python
+from kimech import CoordinateCouplingConstraint
+
+transmission = mechanism.couple(joint_a, joint_b, ratio=-2.0, offset=0.3)
+# Equivalent construction (register once):
+# transmission = mechanism.add_constraint(
+#     CoordinateCouplingConstraint(joint_a, joint_b, -2.0, 0.3))
+```
+
+R/R, R/P, P/R and P/P are supported. The equation has the second coordinate's dimension. Angular coordinates are continuous, not wrapped modulo 2π. A coupling adds one permanent equation, not a joint, graph edge or driver coordinate. Either joint can be driven, provided the complete mechanism has independent drivers. No gear profile, contact, center distance, or mechanical transmission feasibility is checked.
+
+### Relative angle
+
+`RelativeAngleConstraint(body_a, body_b, angle, name=None)` prescribes `theta_b - theta_a = angle`, with a finite angle in radians and no modulo wrapping. The distinct bodies must be registered in the same mechanism; either can be ground, and no points are required.
+
+```python
+orientation = mechanism.relative_angle(mechanism.ground, link, angle=0.3)
+```
+
+This relation adds one angular equation. Combined with point-on-line it can reproduce the permanent equations of a suitably oriented prismatic joint, but it creates neither a mechanical joint nor a natural joint coordinate that can be driven. It does not create a material connection or a separate visual overlay.
 
 ### Structural topology
 
@@ -280,7 +353,7 @@ For sweeps, user sample order is preserved; continuation proceeds along the stra
 
 Kimech internally solves the position problem in dimensionless scaled coordinates and validates accepted configurations with a dimensionless residual tolerance. Public positions and derived quantities remain in the user's original units.
 
-The current model supports fully prescribed planar R/P systems with a square constraint system: `2 * len(joints) + len(drivers) == 3 * len(links)`. Numerical rank checks additionally distinguish singular joint geometry from dependent drivers.
+The solver requires a square constraint system: the sum of permanent scalar equation counts plus the number of drivers equals `3 * len(links)`. For R/P-only models this reduces to `2 * len(joints) + len(drivers) == 3 * len(links)`. Numerical rank checks distinguish permanent rank loss from dependent drivers.
 
 ### Differential formulation
 
@@ -491,10 +564,26 @@ Fancy indexing and mutation operations such as item assignment, `append`, or `ex
 ### D17 — Jacobian rank diagnostics
 
 `SolveDiagnostics.ranks` describes the complete dimensionless driven Jacobian.
-`SolveDiagnostics.joint_ranks` records the rank of its geometric rows, and
+`SolveDiagnostics.constraint_ranks` records the rank of all permanent rows, and
 `SolveDiagnostics.rank_issues` classifies each accepted sample as
-`regular`, `joint_rank_loss`, or `dependent_drivers`.
-The summary also reports `minimum_joint_rank` and counts by issue type.
+`regular`, `joint_rank_loss` (permanent rank loss), or `dependent_drivers`.
+The summary reports `minimum_constraint_rank` and counts by issue type.
+
+For solve-generated diagnostics, `coordinate_count` and `constraint_row_count`
+refer to the solved snapshot. `nominal_mobility` is their difference;
+`instantaneous_mobilities` is coordinate count minus permanent rank (a local
+linearized nullity, not a guarantee of finite motion).
+`constraint_rank_deficiencies` is permanent row count minus permanent rank;
+`driver_ranks` is full rank minus permanent rank. Both ranks use a shared
+absolute tolerance derived from the scaled full Jacobian.
+
+Compatibility: `joint_ranks`, `minimum_joint_rank` and the `joint_rank` field
+of `SolveFailureContext` remain available; they refer to all permanent rows.
+Prefer `constraint_ranks`, `minimum_constraint_rank` and `constraint_rank`
+(the latter a read-only alias on failure context) in new code. The string
+`joint_rank_loss` is unchanged for compatibility. A manually constructed
+`SolveDiagnostics` without snapshot counts returns `None` for metrics that
+require those counts.
 
 A position may be valid at a singularity, but Kimech does not invent
 nonunique velocities or accelerations. A nonlinear corrector failure is
@@ -515,7 +604,7 @@ It evaluates the local derivative
 \frac{dq}{du}
 \]
 
-at every requested configuration, where `u` is the coordinate prescribed by `solution.drivers[0]`. For 0.7.0, `driver_sensitivity()` remains limited to solutions with **exactly one** driver and rejects Multi-DOF solutions explicitly. Sensitivity is not a time derivative and does not require driver velocity or acceleration data.
+at every requested configuration, where `u` is the coordinate prescribed by `solution.drivers[0]`. In 0.8.0, `driver_sensitivity()` remains limited to solutions with **exactly one** driver and rejects Multi-DOF solutions explicitly. Sensitivity is not a time derivative and does not require driver velocity or acceleration data.
 
 `DriverSensitivity` exposes:
 
@@ -541,7 +630,7 @@ See [`study-0.5.0-input-sensitivity.md`](study-0.5.0-input-sensitivity.md).
 
 ## 10. Intentional breaking changes
 
-Because Kimech remains pre-`1.0`, API cleanups are applied without compatibility aliases.
+For `0.8.0`, existing public R/P model factories and the `drivers=` solve contract are preserved. The new canonical permanent-rank names retain compatibility aliases; general constraints change the interpretation of the old names. See [migration to 0.8.0](user/migration-0.8.0.md). Earlier pre-1.0 breaking changes remain historical.
 
 For `0.7.0` (breaking change):
 
@@ -635,7 +724,7 @@ The metrics are evaluated from Kimech's **dimensionless scaled solve Jacobian**,
 
 rather than from the raw dimensional Jacobian. Consequently, the diagnostics are intended to remain comparable when a mechanism is expressed in different but consistent linear units.
 
-The reported matrix is the Jacobian of the complete driven position problem: all joint-constraint rows plus the prescribed-driver row. Therefore these quantities diagnose the conditioning and rank of the **chosen solve formulation**. They may depend on which joint coordinate is selected by the driver and should not be interpreted as a driver-independent classification of the mechanism.
+The reported matrix is the Jacobian of the complete driven position problem: all permanent scalar constraint rows plus the prescribed-driver rows. Therefore these quantities diagnose the conditioning and rank of the **chosen solve formulation**. They may depend on which joint coordinate is selected by the driver and should not be interpreted as a driver-independent classification of the mechanism.
 
 The initial diagnostics are deliberately descriptive rather than prescriptive:
 
@@ -730,7 +819,7 @@ report.warnings
 report.is_valid
 ```
 
-The mobility value is the planar lower-pair structural estimate. Validation does not promise complete detection of redundant constraints, special geometric degeneracies, toggles, or singularities.
+The mobility value is the nominal count of planar generalized coordinates minus permanent scalar equations. Each general geometric constraint contributes one row, while each R/P joint contributes two. Validation does not promise complete detection of redundant constraints, special geometric degeneracies, toggles, or singularities.
 
 ## 15. Visualization
 
@@ -743,9 +832,20 @@ fig, ax = plot(config)
 fig.savefig("mechanism.svg")
 ```
 
-Kimech renders a schematic rigid-body scaffold rather than physical/CAD geometry. Separate grounded revolute pivots use individual triangular supports and are never connected by a ground-body scaffold; grounded prismatic joints retain their guides. Structural joint points define the primary mobile-link scaffold. Mobile links with fewer than two structural points fall back to their declared body points so plate-like bodies remain visually coherent. Auxiliary points on an already-defined scaffold remain markers and receive lightweight visual connectors to that scaffold. Ground does not use this fallback.
+Kimech renders a schematic rigid-body scaffold rather than physical/CAD geometry. Separate grounded revolute pivots use individual triangular supports and are never connected by a ground-body scaffold; grounded prismatic joints retain their guides. Structural joint points and geometric constraint anchors define the primary mobile-link scaffold. Mobile links with fewer than two structural points fall back to their declared body points so plate-like bodies remain visually coherent. Auxiliary points on an already-defined scaffold remain markers and receive lightweight visual connectors to that scaffold. Ground does not use this fallback.
 
-Joint glyph sizes are scaled from effective body scaffolds rather than arbitrary remote auxiliary points. The plot bounds still include all rendered geometry.
+Joint glyph sizes are scaled from effective body scaffolds rather than arbitrary remote auxiliary points. The plot bounds include the mechanism geometry; geometric constraint overlays do not expand the data limits.
+
+### Geometric constraint overlays
+
+```python
+fig, ax = plot(config, show_constraint_overlays=False)
+animation = animate(solution, show_constraint_overlays=False)
+```
+
+By default, distance constraints use thin purple dashed segments, and point-on-line constraints use teal dash-dot guide sections and open diamond markers. The representative guide follows its body, spans its anchor and the point's projection, and is clipped to the viewport; it does not imply physical slot limits. Coordinate couplings have no material connection and produce no fabricated gear or link graphics. The option hides only the overlays; it preserves body scaffolds and standard joint graphics.
+
+Plots and animations use the link and permanent-constraint snapshots of the result. Later added links, joints and constraints do not become part of an old visualization. Body point geometry remains live, as in other geometric result queries.
 
 ### Topology plotting
 
@@ -757,7 +857,7 @@ fig, ax = plot_topology(mechanism.topology())
 
 `plot_topology()` renders the structural body/joint multigraph rather than physical mechanism geometry. Body-node positions are deterministic display coordinates and do not encode link dimensions, local point coordinates, or a solved configuration.
 
-Ground and mobile bodies are visually distinct. Revolute and prismatic joints use different glyphs, and multiple joints between the same two bodies are rendered as separate curved connections so joint identity is preserved. Disconnected components are laid out separately.
+Ground and mobile bodies are visually distinct. Revolute and prismatic joints use different glyphs, and multiple joints between the same two bodies are rendered as separate curved connections so joint identity is preserved. Disconnected components are laid out separately. General constraints, including coordinate couplings, do not add mechanical graph edges.
 
 ### Animation
 
@@ -791,7 +891,7 @@ Public `Configuration` and `KinematicSolution` constructors validate the structu
 
 For `Configuration`, optional prescribed metadata is an ordered tuple of single-sample `KinematicDriver` objects. Every configuration driver must contain exactly one sample; acceleration data require velocity data.
 
-Result objects retain the link layout captured when constructed or solved. Solve-generated `KinematicSolution` objects retain the ordered driver tuple and the joint snapshot for downstream analyses such as one-driver sensitivity. This keeps the mapping between entities and stored state stable even if the mechanism object is later extended. Queries require entities compatible with the retained snapshot.
+Result objects retain the link layout captured when constructed or solved. Solve-generated `KinematicSolution` objects retain the ordered driver tuple and the permanent-constraint snapshot for downstream analyses such as one-driver sensitivity. This keeps the mapping between entities and stored state stable even if the mechanism object is later extended. Queries require entities compatible with the retained snapshot.
 
 ## 17. Examples and tests
 
@@ -799,6 +899,11 @@ The examples deliberately separate geometric motion/animation from quantitative 
 
 ```text
 examples/
+├── coordinate_coupling.py
+├── mixed_constraints.py
+├── reduced_four_bar.py
+├── rotating_slot.py
+├── scotch_yoke.py
 ├── four_bar.py
 ├── four_bar_analysis.py
 ├── serial_two_revolute.py
@@ -813,8 +918,14 @@ examples/
 - `slider_crank_analysis.py` plots slider displacement, velocity, and acceleration versus crank angle and demonstrates equivalent prismatic-input reconstruction.
 - `slider_crank_analysis_comparison.py` compares position, velocity, and acceleration with an independent closed-form slider-crank solution.
 
+- `reduced_four_bar.py`: ideal distance in place of a coupler body, with independent circle-intersection and differential checks.
+- `scotch_yoke.py`: point-on-line and relative-angle decomposition of a prismatic joint, with analytical motion checks.
+- `rotating_slot.py`: guide carried by a rotating lever, with analytical angular position, velocity, and acceleration.
+- `coordinate_coupling.py`: R/R, R/P, P/R, and P/P relations, including signed ratios and explicit phase.
+- `mixed_constraints.py`: two independent drivers and all four additional constraints in one mechanism.
+
 The test suite covers model/constraint behavior, position solving, differential result state, velocity and acceleration solves, analytic second-order terms, four-bar and slider-crank acceptance, prismatically driven inverse analysis, topology and topology visualization, structured failure observability, input sensitivity, complex-mechanism regression acceptance, visualization, and package metadata.
 
 ## 18. Deliberately absent API
 
-The unreleased `0.7.0` API supports multiple simultaneous independent R/P drivers and general fully prescribed Multi-DOF kinematics. Motion laws, dynamics, forces, masses/inertias, pseudo-arclength continuation, branch enumeration, renderer/backend registries, and mechanism-specific solver classes remain outside scope. `driver_sensitivity()` remains intentionally restricted to a single driver.
+The `0.8.0` API supports multiple simultaneous independent R/P drivers and generalized permanent constraints for fully prescribed Multi-DOF kinematics. Undriven zero-mobility solves, contacts, unilateral inequalities, custom evaluators and redundant rectangular systems remain unsupported. Motion laws, dynamics, forces, masses/inertias, pseudo-arclength continuation, branch enumeration, renderer/backend registries, and mechanism-specific solver classes remain outside scope. `driver_sensitivity()` remains intentionally restricted to a single driver.

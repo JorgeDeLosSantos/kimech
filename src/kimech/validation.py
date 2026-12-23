@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ._constraint_references import constraint_references, validate_references
+from ._evaluators import constraint_evaluator
 from .model import Ground, Link, Mechanism
 
 
@@ -21,19 +23,23 @@ class ValidationReport:
         return not self.errors
 
 
+def _structural_equation_count(mechanism: Mechanism) -> int:
+    return sum(
+        len(constraint_evaluator(constraint).dimensions)
+        for constraint in mechanism.constraints
+    )
+
+
 def structural_mobility(mechanism: Mechanism) -> int:
-    """Return the planar lower-pair Grübler-Kutzbach mobility estimate.
+    """Return nominal mobility, not the numerical nullity at a configuration.
 
-    For the current R/P-only model every joint is a one-DOF lower pair, so
-
-        M = 3 * n_mobile - 2 * n_joints.
-
-    The result is a structural estimate and does not account for redundant
-    constraints or special mechanism geometry.
+    Subtract the total number of permanent scalar equations from the number
+    of planar generalized coordinates. Redundancy and singular geometry are
+    not accounted for by this count.
     """
     if not isinstance(mechanism, Mechanism):
         raise TypeError("mechanism must be a Mechanism")
-    return 3 * len(mechanism.links) - 2 * len(mechanism.joints)
+    return mechanism.coordinate_count - mechanism.constraint_equation_count
 
 
 def validate_mechanism(mechanism: Mechanism) -> ValidationReport:
@@ -43,35 +49,40 @@ def validate_mechanism(mechanism: Mechanism) -> ValidationReport:
 
     errors: list[str] = []
     warnings: list[str] = []
-    mobility = structural_mobility(mechanism)
+    links = mechanism.links
+    constraints = mechanism.constraints
+    equation_count = 0
 
-    if not mechanism.links:
+    if not links:
         warnings.append("mechanism has no mobile links")
 
-    known_bodies: set[Link | Ground] = {mechanism.ground, *mechanism.links}
+    known_bodies: set[Link | Ground] = {mechanism.ground, *links}
     adjacency: dict[Link | Ground, set[Link | Ground]] = {
         body: set() for body in known_bodies
     }
 
-    for index, joint in enumerate(mechanism.joints):
-        body_a = joint.point_a.body
-        body_b = joint.point_b.body
-
-        if body_a not in known_bodies or body_b not in known_bodies:
-            errors.append(
-                f"joint at index {index} references a body not owned by this mechanism"
-            )
+    seen: set[int] = set()
+    for index, constraint in enumerate(constraints):
+        try:
+            equation_count += len(constraint_evaluator(constraint).dimensions)
+            if id(constraint) in seen:
+                raise ValueError("duplicate constraint identity")
+            seen.add(id(constraint))
+            references = constraint_references(constraint)
+            validate_references(mechanism, links, constraints, references)
+        except (TypeError, ValueError) as error:
+            errors.append(f"constraint at index {index}: {error}")
             continue
 
-        if body_a is body_b:
-            errors.append(f"joint at index {index} connects a body to itself")
-            continue
+        # A constraint may depend on more than two bodies. Connecting them in
+        # this private dependency graph says nothing about independent DOFs.
+        bodies = references.bodies
+        for body in bodies:
+            adjacency[body].update(other for other in bodies if other is not body)
 
-        adjacency[body_a].add(body_b)
-        adjacency[body_b].add(body_a)
-
+    mobility = 3 * len(links) - equation_count
     reachable = _reachable_from_ground(mechanism.ground, adjacency)
-    disconnected = [link.name for link in mechanism.links if link not in reachable]
+    disconnected = [link.name for link in links if link not in reachable]
     if disconnected:
         names = ", ".join(repr(name) for name in disconnected)
         errors.append(f"mobile links disconnected from ground: {names}")

@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar, cast
 
 import numpy as np
 
 from ._geometry import as_vector2
+from .constraints import (
+    Constraint, CoordinateCouplingConstraint, DistanceConstraint, PointOnLineConstraint,
+    RelativeAngleConstraint,
+)
+
+_ConstraintT = TypeVar("_ConstraintT", bound=Constraint)
 
 if TYPE_CHECKING:
     from .joints import PrismaticJoint, RevoluteJoint
@@ -111,7 +117,7 @@ class Mechanism:
         self._ground = Ground(self)
         self._links: list[Link] = []
         self._links_by_name: dict[str, Link] = {}
-        self._joints: list[RevoluteJoint | PrismaticJoint] = []
+        self._constraints: list[Constraint] = []
 
     @property
     def name(self) -> str | None:
@@ -126,8 +132,48 @@ class Mechanism:
         return tuple(self._links)
 
     @property
+    def constraints(self) -> tuple[Constraint, ...]:
+        """Return a snapshot of permanent constraints in registration order."""
+        return tuple(self._constraints)
+
+    @property
     def joints(self) -> tuple[RevoluteJoint | PrismaticJoint, ...]:
-        return tuple(self._joints)
+        """Return the mechanical joints in constraint registration order."""
+        from .joints import Joint
+
+        # Only R/P are mechanical joints; other permanent constraints are excluded.
+        return cast(
+            "tuple[RevoluteJoint | PrismaticJoint, ...]",
+            tuple(item for item in self._constraints if isinstance(item, Joint)),
+        )
+
+    @property
+    def coordinate_count(self) -> int:
+        """Number of mobile planar generalized coordinates (three per link)."""
+        return 3 * len(self._links)
+
+    @property
+    def constraint_equation_count(self) -> int:
+        """Number of permanent scalar equations, excluding drivers."""
+        from .validation import _structural_equation_count
+
+        return _structural_equation_count(self)
+
+    def add_constraint(self, constraint: _ConstraintT) -> _ConstraintT:
+        """Register a supported constraint and return the same instance.
+
+        The referenced bodies and points must already belong to this mechanism.
+        Registration is by identity; structurally equal distinct objects are
+        allowed, subject to later model validation.
+        """
+        from ._constraint_references import constraint_references, validate_references
+
+        references = constraint_references(constraint)
+        if any(item is constraint for item in self._constraints):
+            raise ValueError("constraint is already registered in this mechanism")
+        validate_references(self, self.links, self.constraints, references)
+        self._constraints.append(constraint)
+        return constraint
 
     def add_link(self, name: str) -> Link:
         link_name = _validate_name(name, entity="link")
@@ -150,9 +196,7 @@ class Mechanism:
         from .joints import RevoluteJoint
 
         joint = RevoluteJoint(point_a, point_b, name=name)
-        self._ensure_joint_belongs_here(joint)
-        self._joints.append(joint)
-        return joint
+        return self.add_constraint(joint)
 
     def prismatic(
         self,
@@ -166,9 +210,54 @@ class Mechanism:
         from .joints import PrismaticJoint
 
         joint = PrismaticJoint(point_a, point_b, axis_a=axis_a, axis_b=axis_b, name=name)
-        self._ensure_joint_belongs_here(joint)
-        self._joints.append(joint)
-        return joint
+        return self.add_constraint(joint)
+
+    def distance(
+        self,
+        point_a: Point,
+        point_b: Point,
+        *,
+        distance: float,
+        name: str | None = None,
+    ) -> DistanceConstraint:
+        """Register an ideal fixed-distance equality between two body points."""
+        return self.add_constraint(DistanceConstraint(point_a, point_b, distance, name))
+
+    def point_on_line(
+        self,
+        point: Point,
+        line_point: Point,
+        *,
+        axis: Sequence[float],
+        name: str | None = None,
+    ) -> PointOnLineConstraint:
+        """Register an ideal point-on-infinite-line equality."""
+        return self.add_constraint(PointOnLineConstraint(point, line_point, axis, name))
+
+    def couple(
+        self,
+        joint_a: RevoluteJoint | PrismaticJoint,
+        joint_b: RevoluteJoint | PrismaticJoint,
+        *,
+        ratio: float,
+        offset: float = 0.0,
+        name: str | None = None,
+    ) -> CoordinateCouplingConstraint:
+        """Register a linear relation between two registered joint coordinates."""
+        return self.add_constraint(
+            CoordinateCouplingConstraint(joint_a, joint_b, ratio, offset, name)
+        )
+
+    def relative_angle(
+        self,
+        body_a: Link | Ground,
+        body_b: Link | Ground,
+        *,
+        angle: float,
+        name: str | None = None,
+    ) -> RelativeAngleConstraint:
+        """Register a prescribed unwrapped relative body orientation."""
+        return self.add_constraint(RelativeAngleConstraint(body_a, body_b, angle, name))
 
     def topology(self) -> MechanismTopology:
         """Return a structural topology snapshot of the mechanism."""
@@ -177,7 +266,7 @@ class Mechanism:
         return MechanismTopology(self)
 
     def mobility(self) -> int:
-        """Return the planar lower-pair structural mobility estimate."""
+        """Return nominal mobility: planar coordinates minus permanent scalar equations."""
         from .validation import structural_mobility
 
         return structural_mobility(self)
@@ -190,10 +279,6 @@ class Mechanism:
 
     def __getitem__(self, name: str) -> Link:
         return self._links_by_name[name]
-
-    def _ensure_joint_belongs_here(self, joint: RevoluteJoint | PrismaticJoint) -> None:
-        if joint.point_a.body.mechanism is not self or joint.point_b.body.mechanism is not self:
-            raise ValueError("joint points must belong to this mechanism")
 
     def __repr__(self) -> str:
         return f"Mechanism(name={self.name!r}, links={len(self.links)}, joints={len(self.joints)})"

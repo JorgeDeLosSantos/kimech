@@ -309,7 +309,7 @@ def test_sensitivity_failure_does_not_mutate_or_invalidate_solution(monkeypatch)
             ),
         )
 
-    monkeypatch.setattr("kimech.sensitivity.solve_driver_tangent", fail_tangent)
+    monkeypatch.setattr("kimech.sensitivity.solve_prepared_tangent", fail_tangent)
 
     with pytest.raises(KinematicSolveError, match="deliberate tangent failure"):
         driver_sensitivity(solution)
@@ -321,3 +321,4 @@ def test_sensitivity_failure_does_not_mutate_or_invalidate_solution(monkeypatch)
 def test_driver_sensitivity_rejects_non_solution():
     with pytest.raises(TypeError, match="KinematicSolution"):
         driver_sensitivity(object())
+

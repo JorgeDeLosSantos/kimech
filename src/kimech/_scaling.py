@@ -8,12 +8,14 @@ from itertools import combinations
 
 import numpy as np
 
+from ._evaluators import EquationDimension, constraint_evaluator, coordinate_evaluator
 from .driver import KinematicDriver
 from ._drivers import normalize_drivers
-from .joints import PrismaticJoint, RevoluteJoint
+from .joints import PrismaticJoint
+from .constraints import Constraint, CoordinateCouplingConstraint, DistanceConstraint
+from ._constraint_references import constraint_references
 from .model import Link, Mechanism, Point
 
-_Joint = RevoluteJoint | PrismaticJoint
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,8 +51,10 @@ class NumericalScaling:
 def build_numerical_scaling(
     mechanism: Mechanism,
     links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
+    joints: tuple[Constraint, ...],
     driver: KinematicDriver | Sequence[KinematicDriver],
+    *,
+    equation_dimensions: Sequence[EquationDimension] | None = None,
 ) -> NumericalScaling:
     """Build one global dimensionless scaling for a complete solve call."""
     length = infer_characteristic_length(
@@ -62,36 +66,55 @@ def build_numerical_scaling(
     coordinate_block = np.array([length, length, 1.0], dtype=float)
     coordinate_scale = np.tile(coordinate_block, len(links))
 
-    residual_entries: list[float] = []
-    for joint in joints:
-        if isinstance(joint, RevoluteJoint):
-            residual_entries.extend((length, length))
-        elif isinstance(joint, PrismaticJoint):
-            residual_entries.extend((length, 1.0))
-        else:  # pragma: no cover - guarded by the public model
-            raise TypeError(f"unsupported joint type: {type(joint).__name__}")
-
-    for selected in normalize_drivers(driver):
-        if isinstance(selected.joint, RevoluteJoint):
-            residual_entries.append(1.0)
-        elif isinstance(selected.joint, PrismaticJoint):
-            residual_entries.append(length)
-        else:  # pragma: no cover - guarded by KinematicDriver
-            raise TypeError(f"unsupported driver joint type: {type(selected.joint).__name__}")
-
-    residual_scale = np.asarray(residual_entries, dtype=float)
+    if equation_dimensions is None:
+        equation_dimensions = tuple(
+            dimension
+            for joint in joints
+            for dimension in constraint_evaluator(joint).dimensions
+        ) + tuple(
+            dimension
+            for selected in normalize_drivers(driver)
+            for dimension in coordinate_evaluator(selected.joint).dimensions
+        )
+    residual_scale = _equation_scales(length, equation_dimensions)
     return NumericalScaling(length, coordinate_scale, residual_scale)
+
+
+def _equation_scales(
+    length: float, dimensions: Sequence[EquationDimension],
+) -> np.ndarray:
+    """Scale rows according to evaluator metadata, not constraint type."""
+    factors = {
+        EquationDimension.LENGTH: length,
+        EquationDimension.LENGTH_SQUARED: length * length,
+        EquationDimension.ANGLE: 1.0,
+        EquationDimension.DIMENSIONLESS: 1.0,
+    }
+    return np.asarray([factors[dimension] for dimension in dimensions], dtype=float)
 
 
 def infer_characteristic_length(
     mechanism: Mechanism,
     links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
+    joints: tuple[Constraint, ...],
     driver: KinematicDriver | Sequence[KinematicDriver],
 ) -> float:
     """Infer a positive linear scale from solve-relevant mechanism geometry."""
     grouped = _structural_points_by_body(joints)
-    candidates: list[float] = []
+    candidates: list[float] = [
+        item.distance for item in joints if isinstance(item, DistanceConstraint)
+    ]
+
+    # Mixed-dimensional ratios provide a physical linear scale even when
+    # both joint origins are coincident and no displacement is prescribed.
+    for item in joints:
+        if isinstance(item, CoordinateCouplingConstraint):
+            a_linear = isinstance(item.joint_a, PrismaticJoint)
+            b_linear = isinstance(item.joint_b, PrismaticJoint)
+            if b_linear:
+                candidates.append(abs(item.offset))
+            if a_linear != b_linear:
+                candidates.append(abs(item.ratio) if b_linear else 1.0 / abs(item.ratio))
 
     # Same-body structural spans are invariant to local/global frame origins.
     for points in grouped.values():
@@ -120,12 +143,12 @@ def infer_characteristic_length(
 
 
 def _structural_points_by_body(
-    joints: tuple[_Joint, ...],
+    joints: tuple[Constraint, ...],
 ) -> dict[object, list[Point]]:
     grouped: dict[object, list[Point]] = {}
     seen: dict[object, set[int]] = {}
     for joint in joints:
-        for point in (joint.point_a, joint.point_b):
+        for point in constraint_references(joint).points:
             body = point.body
             body_seen = seen.setdefault(body, set())
             if id(point) in body_seen:

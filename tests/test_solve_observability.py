@@ -93,13 +93,9 @@ def test_failed_requested_sample_reports_recovery_path(monkeypatch):
     mechanism, link, joint = _single_revolute()
 
     def fake_solve_configuration(
-        mechanism_arg,
-        links,
-        joints,
-        input_joint,
+        problem,
         input_value,
         initial_q,
-        scaling,
         *,
         sample_index=None,
     ):
@@ -118,7 +114,7 @@ def test_failed_requested_sample_reports_recovery_path(monkeypatch):
     monkeypatch.setattr("kimech.solver._solve_configuration", fake_solve_configuration)
     monkeypatch.setattr(
         "kimech.solver._predict_next_configuration",
-        lambda *args, **kwargs: args[4].copy(),
+        lambda *args, **kwargs: args[1].copy(),
     )
 
     with pytest.raises(KinematicSolveError) as captured:

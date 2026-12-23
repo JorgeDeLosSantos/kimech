@@ -2,7 +2,7 @@
 
 This guide connects the equations for a planar constrained mechanism with
 Kimech's public API. It applies to a single independent input and to fully
-prescribed Multi-DOF mechanisms in the **unreleased 0.7.0 branch**.
+prescribed Multi-DOF mechanisms in **Kimech 0.8.0**.
 
 ## Concept map
 
@@ -11,7 +11,7 @@ The diagram renders as Mermaid in both GitHub and the Sphinx documentation site:
 ```mermaid
 flowchart TD
   A["Planar rigid bodies"] --> B["Generalized coordinates q"]
-  C["Revolute / prismatic joints"] --> D["Geometric constraints Phi(q) = 0"]
+  C["Permanent constraints"] --> D["Geometric constraints Phi(q) = 0"]
   E["Independent prescribed coordinates u"] --> F["Driver equations h(q) - u = 0"]
   B --> G["Position solve"]
   D --> G
@@ -35,7 +35,7 @@ the mechanism's geometry.
 
 ```mermaid
 flowchart TD
-  A["Build Mechanism, links and joints"] --> B["Choose independent R/P driver joints"]
+  A["Build Mechanism, links and constraints"] --> B["Choose independent R/P driver joints"]
   B --> C["Provide aligned position histories"]
   C --> D["Provide initial_guess"]
   D --> E["solve(mechanism, drivers=..., ...)"]
@@ -61,18 +61,35 @@ does **not** cause numerical integration or differentiation.
 | Kinematic concept | Mathematical object | Kimech API |
 |---|---|---|
 | Generalized body coordinates | `q = (x₁, y₁, θ₁, …)` | `solution.coordinates` |
-| Geometric constraints | `Phi_c(q) = 0` | `mechanism.revolute(...)`, `mechanism.prismatic(...)` |
+| Geometric constraints | `Phi_c(q) = 0` | `mechanism.revolute(...)`, `mechanism.prismatic(...)`, `mechanism.distance(...)`, `mechanism.point_on_line(...)`, `mechanism.couple(...)`, `mechanism.relative_angle(...)` |
 | Independent prescribed inputs | `h(q) - u = 0` | `KinematicDriver(joint, position=...)` |
 | Position solve | `[Phi_c; h - u] = 0` | `solve(mechanism, drivers=..., initial_guess=...)` |
 | Velocity equations | `J(q) q_dot = [0; u_dot]` | `KinematicDriver(..., velocity=...)` and `solution.coordinate_velocities` |
 | Acceleration equations | `J(q) q_ddot = [-gamma_c; u_ddot - gamma_d]` | `KinematicDriver(..., acceleration=...)` and `solution.coordinate_accelerations` |
 | Point motion | `r_P, v_P, a_P` | `point_positions(P)`, `point_velocities(P)`, `point_accelerations(P)` |
 | Joint motion | `u_j, u_dot_j, u_ddot_j` | `joint_coordinates(j)`, `joint_velocities(j)`, `joint_accelerations(j)` |
-| Local independence | `rank(J_c)`, `rank(J)` | `solution.diagnostics.joint_ranks`, `.ranks`, `.rank_issues` |
+| Local independence | `rank(J_c)`, `rank(J)` | `solution.diagnostics.constraint_ranks`, `.ranks`, `.rank_issues` |
 
 Kimech uses a scaled (dimensionless) Jacobian to solve and diagnose the
 constraints. Numerical rank classification is local to the evaluated
 configuration; equation counting alone cannot establish independence.
+
+## Permanent equation catalog
+
+All body angles are unwrapped radians. Let `r_A` denote the global position of point A, `theta_A` the pose angle of its body, and `e_A = R(theta_A) axis_A` a normalized local axis rotated into global coordinates. Its +90-degree perpendicular is `n_A`. Natural coordinates are `h_R = theta_B - theta_A` and `h_P = dot(e_A, r_B - r_A)`.
+
+| Relation | Permanent residual | Rows and dimensions |
+|---|---|---|
+| Revolute | `r_A - r_B` | 2 length |
+| Prismatic | `dot(n_A, r_B - r_A)`; `theta_B - theta_A + beta_B - beta_A` | 1 length, 1 angle |
+| Distance | `dot(r_B - r_A, r_B - r_A) - d**2` | 1 length squared |
+| Point on line | `dot(n_A, r_P - r_A)` | 1 length |
+| Coordinate coupling | `h_B - k*h_A - c` | 1 in units of coordinate B |
+| Relative angle | `theta_B - theta_A - alpha` | 1 angle |
+
+For the prismatic relation, `beta_B - beta_A` is the principal signed angle between the two local axes, as fixed in the reference frames. For point-on-line, A is the line anchor, and P is the constrained point. A driver contributes a separate equation `h - u = 0`.
+
+Kimech assembles analytical Jacobians and acceleration-bias terms from shared geometric primitives. A rotating line axis therefore contributes its own first and second derivatives; treating it as a constant global axis would produce incorrect velocities and accelerations. The acceleration bias is the directional second derivative of the residual with respect to the current generalized velocity, not an externally prescribed acceleration. Each row is scaled according to its physical dimension; when converting metres to millimetres, also convert length-valued offsets and mixed-dimensional coupling ratios.
 
 ## Minimal API cheat sheet
 
@@ -117,8 +134,10 @@ The snippet assumes that `joint1`, `joint2`, `point_p`, the input arrays,
 A required invariant for the current solver is
 
 ```text
-2 × number_of_joints + number_of_drivers == 3 × number_of_mobile_links
+mechanism.constraint_equation_count + number_of_drivers == mechanism.coordinate_count
 ```
+
+For R/P-only mechanisms this reduces to two equations per joint. General constraints each contribute one equation. Exactly that many independent driver equations as the nominal mobility is necessary, but not sufficient for a regular solution. At least one driver is required.
 
 All drivers must refer to distinct joint objects in the mechanism and share
 the same number of position samples. To request generalized velocity or
@@ -128,8 +147,8 @@ acceleration requires velocity). Mixed R/P drivers are supported.
 ## Singularities and interpretation
 
 - `regular`: the selected input set locally determines the state.
-- `joint_rank_loss`: the geometric joint equations are locally dependent.
-- `dependent_drivers`: the joint constraints are independent, but the
+- `joint_rank_loss`: the permanent constraint equations are locally dependent (legacy code retained).
+- `dependent_drivers`: the permanent constraints are independent, but the
   selected driver set does not determine every remaining motion.
 
 A feasible position is still useful when the Jacobian is singular; Kimech

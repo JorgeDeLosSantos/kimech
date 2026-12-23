@@ -3,22 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
 import numpy as np
 from scipy import optimize
 
-from ._constraints import jacobian, residual
-from ._differential import solve_acceleration, solve_driver_tangent, solve_velocity
-from ._scaling import NumericalScaling, build_numerical_scaling
-from .diagnostics import SolveDiagnostics, _jacobian_metrics, _rank_analysis
+from ._differential import solve_acceleration, solve_prepared_tangent, solve_velocity
+from ._problem import PreparedProblem, prepare_problem
+from .diagnostics import SolveDiagnostics, _rank_analysis
 from .driver import KinematicDriver
 from ._drivers import normalize_drivers
 from .errors import InvalidModelError, KinematicSolveError, SolveFailureContext
-from .joints import PrismaticJoint, RevoluteJoint
 from .model import Link, Mechanism
 from .solution import Configuration, KinematicSolution
 
-_Joint = RevoluteJoint | PrismaticJoint
 _RESIDUAL_TOL = 1e-9
 _MAX_SUBDIVISION_DEPTH = 8
 
@@ -40,28 +38,36 @@ def solve(
     selected = normalize_drivers(drivers)
 
     links = mechanism.links
-    joints = mechanism.joints
+    constraints = mechanism.constraints
     report = mechanism.validate()
     if not report.is_valid:
         raise InvalidModelError("invalid mechanism: " + "; ".join(report.errors))
 
-    coordinate_count = 3 * len(links)
-    equation_count = 2 * len(joints) + len(selected)
+    for prescribed in selected:
+        if not any(prescribed.joint is constraint for constraint in constraints):
+            raise InvalidModelError(
+                "driver joint does not belong to the mechanism snapshot"
+            )
+
+    problem = prepare_problem(mechanism, links, constraints, selected)
+    coordinate_count = problem.coordinate_count
+    equation_count = problem.equation_count
     if coordinate_count != equation_count:
+        nominal_mobility = coordinate_count - problem.permanent_row_count
+        if nominal_mobility < 0:
+            raise InvalidModelError(
+                f"negative nominal mobility {nominal_mobility}; redundant or "
+                "overconstrained systems are not supported by solve()"
+            )
         if len(selected) == 1:
             raise InvalidModelError(
                 "solve() with one kinematic driver requires structural mobility 1 "
                 f"({coordinate_count} coordinates versus {equation_count} equations)"
             )
         raise InvalidModelError(
-            f"solve() requires {coordinate_count - 2 * len(joints)} independent drivers "
+            f"solve() requires {nominal_mobility} independent drivers "
             f"({coordinate_count} coordinates versus {equation_count} equations)"
         )
-    for prescribed in selected:
-        if not any(prescribed.joint is joint for joint in joints):
-            raise InvalidModelError(
-                "driver joint does not belong to the mechanism snapshot"
-            )
 
     velocity_histories = tuple(d._velocity_history() for d in selected)
     acceleration_histories = tuple(d._acceleration_history() for d in selected)
@@ -77,7 +83,6 @@ def solve(
     # Keep the one-driver scalar representation for the existing private
     # regression hooks. Multi-DOF uses column-aligned N x m histories.
     single = len(selected) == 1
-    solver_drivers = selected[0] if single else selected
     positions = (
         selected[0]._position_history()
         if single
@@ -94,7 +99,6 @@ def solve(
         else np.column_stack(acceleration_histories)
     )
     time_values = _coerce_time_history(time, count=len(positions))
-    scaling = build_numerical_scaling(mechanism, links, joints, solver_drivers)
     current_guess = _pack_initial_guess(mechanism, links, initial_guess)
 
     coordinates = np.empty((len(positions), coordinate_count), dtype=float)
@@ -108,12 +112,12 @@ def solve(
         values = float(sampled_values) if single else sampled_values.copy()
         if previous_accepted is not None:
             current_guess = _predict_next_configuration(
-                mechanism, links, joints, solver_drivers, previous_accepted,
-                previous_values, values, scaling, sample_index=index - 1,
+                problem, previous_accepted,
+                previous_values, values, sample_index=index - 1,
             )
         accepted, subdivisions, strategy, attempts = _solve_requested_configuration(
-            mechanism, links, joints, solver_drivers, values,
-            current_guess, scaling, sample_index=index,
+            problem, values,
+            current_guess, sample_index=index,
             previous_driver_value=previous_values,
             previous_accepted=previous_accepted,
         )
@@ -125,8 +129,8 @@ def solve(
         previous_accepted = accepted
 
     diagnostics = _build_solve_diagnostics(
-        mechanism, links, joints, solver_drivers, positions,
-        coordinates, scaling, subdivision_counts=subdivision_counts,
+        problem, positions,
+        coordinates, subdivision_counts=subdivision_counts,
         strategies=strategies, corrector_attempts=corrector_attempts,
     )
 
@@ -137,9 +141,9 @@ def solve(
             zip(coordinates, positions, prescribed_velocities)
         ):
             coordinate_velocities[index] = solve_velocity(
-                mechanism, links, joints, solver_drivers, q,
+                problem, q,
                 float(values) if single else values,
-                float(rate) if single else rate, scaling,
+                float(rate) if single else rate,
                 sample_index=index,
             )
 
@@ -150,14 +154,14 @@ def solve(
             zip(coordinates, coordinate_velocities, positions, prescribed_accelerations)
         ):
             coordinate_accelerations[index] = solve_acceleration(
-                mechanism, links, joints, solver_drivers, q, q_dot,
+                problem, q, q_dot,
                 float(values) if single else values,
-                float(rate) if single else rate, scaling,
+                float(rate) if single else rate,
                 sample_index=index,
             )
 
     return KinematicSolution._from_snapshot(
-        mechanism, links, joints, selected, coordinates,
+        mechanism, problem.links, problem.constraints, selected, coordinates,
         coordinate_velocities=coordinate_velocities,
         coordinate_accelerations=coordinate_accelerations,
         time=time_values, diagnostics=diagnostics,
@@ -165,13 +169,9 @@ def solve(
 
 
 def _solve_requested_configuration(
-    mechanism: Mechanism,
-    links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
-    driver: KinematicDriver | Sequence[KinematicDriver],
+    problem: PreparedProblem,
     driver_value: float | np.ndarray,
     preferred_guess: np.ndarray,
-    scaling: NumericalScaling,
     *,
     sample_index: int,
     previous_driver_value: float | np.ndarray | None,
@@ -193,13 +193,9 @@ def _solve_requested_configuration(
     try:
         accepted = _attempt_configuration(
             attempt_counter,
-            mechanism,
-            links,
-            joints,
-            driver,
+            problem,
             driver_value,
             preferred_guess,
-            scaling,
             sample_index=sample_index,
         )
         return accepted, 0, preferred_strategy, attempt_counter[0]
@@ -217,13 +213,9 @@ def _solve_requested_configuration(
         try:
             accepted = _attempt_configuration(
                 attempt_counter,
-                mechanism,
-                links,
-                joints,
-                driver,
+                problem,
                 driver_value,
                 previous_accepted,
-                scaling,
                 sample_index=sample_index,
             )
             return accepted, 0, "warm_start", attempt_counter[0]
@@ -244,14 +236,10 @@ def _solve_requested_configuration(
 
     try:
         accepted, subdivision_count = _solve_with_subdivision(
-            mechanism,
-            links,
-            joints,
-            driver,
+            problem,
             start_driver_value=previous_driver_value,
             start_q=previous_accepted,
             target_driver_value=driver_value,
-            scaling=scaling,
             sample_index=sample_index,
             depth=0,
             attempt_counter=attempt_counter,
@@ -271,65 +259,45 @@ def _solve_requested_configuration(
 
 def _attempt_configuration(
     attempt_counter: list[int],
-    mechanism: Mechanism,
-    links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
-    driver: KinematicDriver | Sequence[KinematicDriver],
+    problem: PreparedProblem,
     driver_value: float | np.ndarray,
     initial_q: np.ndarray,
-    scaling: NumericalScaling,
     *,
     sample_index: int,
 ) -> np.ndarray:
     """Call the nonlinear corrector while recording one attempted solve."""
     attempt_counter[0] += 1
     return _solve_configuration(
-        mechanism,
-        links,
-        joints,
-        driver,
+        problem,
         driver_value,
         initial_q,
-        scaling,
         sample_index=sample_index,
     )
 
 
 def _solve_step_from_accepted(
-    mechanism: Mechanism,
-    links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
-    driver: KinematicDriver | Sequence[KinematicDriver],
+    problem: PreparedProblem,
     *,
     start_driver_value: float | np.ndarray,
     start_q: np.ndarray,
     target_driver_value: float | np.ndarray,
-    scaling: NumericalScaling,
     sample_index: int,
     attempt_counter: list[int],
 ) -> np.ndarray:
     """Attempt one continuation step using predictor first, then warm start."""
     predicted = _predict_next_configuration(
-        mechanism,
-        links,
-        joints,
-        driver,
+        problem,
         start_q,
         start_driver_value,
         target_driver_value,
-        scaling,
         sample_index=sample_index,
     )
     try:
         return _attempt_configuration(
             attempt_counter,
-            mechanism,
-            links,
-            joints,
-            driver,
+            problem,
             target_driver_value,
             predicted,
-            scaling,
             sample_index=sample_index,
         )
     except KinematicSolveError:
@@ -337,27 +305,19 @@ def _solve_step_from_accepted(
             raise
         return _attempt_configuration(
             attempt_counter,
-            mechanism,
-            links,
-            joints,
-            driver,
+            problem,
             target_driver_value,
             start_q,
-            scaling,
             sample_index=sample_index,
         )
 
 
 def _solve_with_subdivision(
-    mechanism: Mechanism,
-    links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
-    driver: KinematicDriver | Sequence[KinematicDriver],
+    problem: PreparedProblem,
     *,
     start_driver_value: float | np.ndarray,
     start_q: np.ndarray,
     target_driver_value: float | np.ndarray,
-    scaling: NumericalScaling,
     sample_index: int,
     depth: int,
     attempt_counter: list[int],
@@ -391,27 +351,19 @@ def _solve_with_subdivision(
 
     try:
         midpoint_q = _solve_step_from_accepted(
-            mechanism,
-            links,
-            joints,
-            driver,
+            problem,
             start_driver_value=start_driver_value,
             start_q=start_q,
             target_driver_value=midpoint,
-            scaling=scaling,
             sample_index=sample_index,
             attempt_counter=attempt_counter,
         )
     except KinematicSolveError:
         midpoint_q, left_count = _solve_with_subdivision(
-            mechanism,
-            links,
-            joints,
-            driver,
+            problem,
             start_driver_value=start_driver_value,
             start_q=start_q,
             target_driver_value=midpoint,
-            scaling=scaling,
             sample_index=sample_index,
             depth=depth + 1,
             attempt_counter=attempt_counter,
@@ -421,28 +373,20 @@ def _solve_with_subdivision(
 
     try:
         target_q = _solve_step_from_accepted(
-            mechanism,
-            links,
-            joints,
-            driver,
+            problem,
             start_driver_value=midpoint,
             start_q=midpoint_q,
             target_driver_value=target_driver_value,
-            scaling=scaling,
             sample_index=sample_index,
             attempt_counter=attempt_counter,
         )
         return target_q, left_count + 1
     except KinematicSolveError:
         target_q, right_count = _solve_with_subdivision(
-            mechanism,
-            links,
-            joints,
-            driver,
+            problem,
             start_driver_value=midpoint,
             start_q=midpoint_q,
             target_driver_value=target_driver_value,
-            scaling=scaling,
             sample_index=sample_index,
             depth=depth + 1,
             attempt_counter=attempt_counter,
@@ -451,14 +395,10 @@ def _solve_with_subdivision(
 
 
 def _predict_next_configuration(
-    mechanism: Mechanism,
-    links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
-    driver: KinematicDriver | Sequence[KinematicDriver],
+    problem: PreparedProblem,
     q: np.ndarray,
     driver_value: float | np.ndarray,
     next_driver_value: float | np.ndarray,
-    scaling: NumericalScaling,
     *,
     sample_index: int | None = None,
 ) -> np.ndarray:
@@ -468,19 +408,19 @@ def _predict_next_configuration(
         return q.copy()
 
     try:
-        if isinstance(driver, KinematicDriver):
+        if len(problem.drivers) == 1:
             # Preserve the calibrated single-driver tangent and its diagnostics.
-            tangent = solve_driver_tangent(
-                mechanism, links, joints, driver, q,
-                driver_value, scaling, sample_index=sample_index,
+            tangent = solve_prepared_tangent(
+                problem, q,
+                driver_value, sample_index=sample_index,
             )
             predicted = q + float(delta) * tangent
         else:
             # One scaled linear solve yields the tangent displacement for
             # any vector of prescribed increments, without finite differences.
             displacement = solve_velocity(
-                mechanism, links, joints, driver, q,
-                driver_value, delta, scaling, sample_index=sample_index,
+                problem, q,
+                driver_value, delta, sample_index=sample_index,
             )
             predicted = q + displacement
     except KinematicSolveError:
@@ -492,54 +432,37 @@ def _predict_next_configuration(
 
 
 def _build_solve_diagnostics(
-    mechanism: Mechanism,
-    links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
-    driver: KinematicDriver | Sequence[KinematicDriver],
+    problem: PreparedProblem,
     driver_positions: np.ndarray,
     coordinates: np.ndarray,
-    scaling: NumericalScaling,
     *,
     subdivision_counts: np.ndarray | None = None,
     strategies: np.ndarray | None = None,
     corrector_attempts: np.ndarray | None = None,
 ) -> SolveDiagnostics:
+    scaling = problem.scaling
     count = len(driver_positions)
     condition_numbers = np.empty(count, dtype=float)
     min_singular_values = np.empty(count, dtype=float)
     ranks = np.empty(count, dtype=int)
     residual_norms = np.empty(count, dtype=float)
-    joint_ranks = np.empty(count, dtype=int)
+    constraint_ranks = np.empty(count, dtype=int)
     rank_issues = np.empty(count, dtype="<U20")
 
     for index, (driver_value, q) in enumerate(zip(driver_positions, coordinates)):
-        matrix = jacobian(
-            mechanism,
-            links,
-            joints,
-            driver,
-            q,
-            driver_value,
-        )
-        phi = residual(
-            mechanism,
-            links,
-            joints,
-            driver,
-            q,
-            driver_value,
-        )
+        matrix = problem.jacobian(q)
+        phi = problem.residual(q, driver_value)
         residual_norms[index] = float(
             np.linalg.norm(scaling.scale_residual(phi), ord=np.inf)
         )
         matrix_hat = scaling.scale_jacobian(matrix)
-        condition, minimum, rank, joint_rank, issue = _rank_analysis(
-            matrix_hat, joint_row_count=2 * len(joints)
+        condition, minimum, rank, constraint_rank, issue = _rank_analysis(
+            matrix_hat, constraint_row_count=problem.permanent_row_count
         )
         condition_numbers[index] = condition
         min_singular_values[index] = minimum
         ranks[index] = rank
-        joint_ranks[index] = joint_rank
+        constraint_ranks[index] = constraint_rank
         rank_issues[index] = issue
 
     return SolveDiagnostics(
@@ -550,7 +473,9 @@ def _build_solve_diagnostics(
         strategies=strategies,
         corrector_attempts=corrector_attempts,
         residual_norms=residual_norms,
-        joint_ranks=joint_ranks,
+        constraint_ranks=constraint_ranks,
+        coordinate_count=problem.coordinate_count,
+        constraint_row_count=problem.permanent_row_count,
         rank_issues=rank_issues,
     )
 
@@ -638,17 +563,8 @@ def _with_recovery_context(
         return KinematicSolveError(str(error))
     return KinematicSolveError(
         str(error),
-        context=SolveFailureContext(
-            stage=context.stage,
-            sample_index=context.sample_index,
-            driver_positions=context.driver_positions,
-            failure_kind=context.failure_kind,
-            joint_rank=context.joint_rank,
-            rank_issue=context.rank_issue,
-            residual_norm=context.residual_norm,
-            condition_number=context.condition_number,
-            min_singular_value=context.min_singular_value,
-            rank=context.rank,
+        context=replace(
+            context,
             attempted_strategies=attempted_strategies,
             corrector_attempts=corrector_attempts,
         ),
@@ -656,32 +572,30 @@ def _with_recovery_context(
 
 
 def _solve_configuration(
-    mechanism: Mechanism,
-    links: tuple[Link, ...],
-    joints: tuple[_Joint, ...],
-    driver: KinematicDriver | Sequence[KinematicDriver],
+    problem: PreparedProblem,
     driver_value: float | np.ndarray,
     initial_q: np.ndarray,
-    scaling: NumericalScaling,
     *,
     sample_index: int | None = None,
 ) -> np.ndarray:
+    scaling = problem.scaling
+
     def unpack(q_hat: np.ndarray) -> np.ndarray:
         return scaling.unscale_coordinates(q_hat)
 
     def fun(q_hat: np.ndarray) -> np.ndarray:
         q = unpack(q_hat)
-        phi = residual(mechanism, links, joints, driver, q, driver_value)
+        phi = problem.residual(q, driver_value)
         return scaling.scale_residual(phi)
 
     def jac(q_hat: np.ndarray) -> np.ndarray:
         q = unpack(q_hat)
-        matrix = jacobian(mechanism, links, joints, driver, q, driver_value)
+        matrix = problem.jacobian(q)
         return scaling.scale_jacobian(matrix)
 
     initial_q_hat = scaling.scale_coordinates(initial_q)
     result = optimize.root(fun, initial_q_hat, jac=jac, method="hybr")
-    expected_shape = (3 * len(links),)
+    expected_shape = (problem.coordinate_count,)
     candidate_hat: np.ndarray | None
     try:
         candidate_hat = np.asarray(result.x, dtype=float)
@@ -716,10 +630,13 @@ def _solve_configuration(
     condition_number = None
     min_singular_value = None
     rank = None
+    constraint_rank = None
     if candidate_valid:
         try:
             matrix_hat = jac(candidate_hat)
-            condition_number, min_singular_value, rank = _jacobian_metrics(matrix_hat)
+            condition_number, min_singular_value, rank, constraint_rank, _ = _rank_analysis(
+                matrix_hat, constraint_row_count=problem.permanent_row_count
+            )
         except (TypeError, ValueError, np.linalg.LinAlgError):
             pass
 
@@ -737,6 +654,7 @@ def _solve_configuration(
             condition_number=condition_number,
             min_singular_value=min_singular_value,
             rank=rank,
+            joint_rank=constraint_rank,
         ),
     )
 

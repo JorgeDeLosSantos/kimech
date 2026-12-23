@@ -39,8 +39,7 @@ class MechanismTopology:
         adjacent_sets: dict[_Body, set[_Body]] = {body: set() for body in bodies}
 
         for joint in joints:
-            body_a = joint.point_a.body
-            body_b = joint.point_b.body
+            body_a, body_b = joint.bodies
             if body_a not in body_index or body_b not in body_index:
                 raise ValueError(
                     "mechanism contains a joint referencing a body outside "
@@ -89,11 +88,11 @@ class MechanismTopology:
 
     @property
     def joints(self) -> tuple[_Joint, ...]:
-        """Return joints in snapshot creation order."""
+        """Return joints in snapshot registration order."""
         return self._joints
 
     def incident_joints(self, body: _Body) -> tuple[_Joint, ...]:
-        """Return joints incident to *body* in joint creation order."""
+        """Return joints incident to *body* in joint registration order."""
         validated = self._validate_body(body)
         return self._incident[validated]
 
@@ -142,8 +141,7 @@ class MechanismTopology:
 
 
 def _other_body(joint: _Joint, body: _Body) -> _Body:
-    body_a = joint.point_a.body
-    body_b = joint.point_b.body
+    body_a, body_b = joint.bodies
     return body_b if body_a is body else body_a
 
 

@@ -24,7 +24,7 @@ def test_rank_analysis_separates_joint_and_driver_independence(
     matrix, joint_rows, expected_issue, expected_joint_rank, expected_full_rank
 ):
     condition, minimum, rank, joint_rank, issue = _rank_analysis(
-        matrix, joint_row_count=joint_rows
+        matrix, constraint_row_count=joint_rows
     )
     assert rank == expected_full_rank
     assert joint_rank == expected_joint_rank
@@ -47,7 +47,7 @@ def test_differential_rank_loss_is_reported_without_pseudoinverse(matrix, expect
     with pytest.raises(KinematicSolveError, match="failed to solve velocity") as captured:
         _solve_linear_state(
             matrix, np.array([0.0, 0.0, 0.0]),
-            scaling=scaling, link_count=1, joint_row_count=2,
+            scaling=scaling, link_count=1, constraint_row_count=2,
             stage="velocity", driver_value=np.array([0.3, 0.4]), sample_index=3,
         )
     ctx = captured.value.context
@@ -65,11 +65,11 @@ def test_high_condition_number_does_not_automatically_imply_rank_deficiency():
     scaling = NumericalScaling(1.0, np.ones(3), np.ones(3))
     velocity = _solve_linear_state(
         matrix, np.array([2., 3., 0.]),
-        scaling=scaling, link_count=1, joint_row_count=2,
+        scaling=scaling, link_count=1, constraint_row_count=2,
         stage="velocity", driver_value=0.1, sample_index=0,
     )
     np.testing.assert_allclose(velocity, [2.0, 3.0, 0.0])
-    assert _rank_analysis(matrix, joint_row_count=2)[0] >= 1e9
+    assert _rank_analysis(matrix, constraint_row_count=2)[0] >= 1e9
 
 
 def _toggle_four_bar():
@@ -104,6 +104,8 @@ def test_feasible_toggle_position_retained_but_velocity_rank_is_not_unique():
     summary = position.diagnostics.summary()
     assert summary.minimum_joint_rank == position.diagnostics.joint_ranks[0]
     assert summary.rank_issue_counts == (("joint_rank_loss", 1),)
+    assert position.diagnostics.instantaneous_mobilities[0] > position.diagnostics.nominal_mobility
+    assert position.diagnostics.constraint_rank_deficiencies[0] > 0
     assert not position.has_velocity
 
     with pytest.raises(KinematicSolveError) as captured:
@@ -160,6 +162,9 @@ def test_feasible_multi_dof_dependent_drivers_are_distinguished_from_joint_rank_
     assert position.diagnostics.joint_ranks[0] == 10
     assert position.diagnostics.ranks[0] < 12
     assert position.diagnostics.rank_issues[0] == "dependent_drivers"
+    assert position.diagnostics.instantaneous_mobilities[0] == 2
+    assert position.diagnostics.constraint_rank_deficiencies[0] == 0
+    assert position.diagnostics.driver_ranks[0] < 2
 
     with pytest.raises(KinematicSolveError) as captured:
         solve(
@@ -194,3 +199,4 @@ def test_rank_histories_follow_slicing_and_are_defensive_copies():
     exposed = result.diagnostics.joint_ranks
     exposed[0] = 100
     assert result.diagnostics.joint_ranks[0] != 100
+
